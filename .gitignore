@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Ferramentas
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Dados gerados pelo pipeline (data/raw/ é versionado)
+data/processed/*
+!data/processed/.gitkeep
+
+# SO / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
