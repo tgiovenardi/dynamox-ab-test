@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "abtest"
+version = "0.1.0"
+description = "Análise do teste A/B do menu lateral (desafio Dynamox)."
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=3.1",
+    "openpyxl>=3.1",
+    "scipy>=1.17",
+    "statsmodels>=0.15",
+    "plotly>=7.2",
+    "jupyter>=1.1",
+]
+
+[project.optional-dependencies]
+dev = ["ruff>=0.17", "pytest>=9.2"]
+sql = ["duckdb>=2.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/abtest"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
