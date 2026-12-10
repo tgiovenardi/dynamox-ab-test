@@ -26,6 +26,7 @@ from abtest.stats import (
 
 UserView = Literal["todos", "excluir", "primeira_exposicao"]
 Unit = Literal["sessao", "usuario_excluir", "usuario_primeira_exposicao"]
+TimeGrain = Literal["hora", "periodo"]
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,47 @@ class LogisticResult:
     p_interacao_grupo_device: float
 
 
+@dataclass(frozen=True)
+class TimeRate:
+    """Q6: taxa de conversão de um grupo numa faixa do dia (uma hora ou um período)."""
+
+    granularidade: TimeGrain
+    faixa: str
+    grupo: str
+    n: int
+    conversoes: int
+    taxa_conversao: float
+    ic_inf: float
+    ic_sup: float
+
+
+@dataclass(frozen=True)
+class CumulativeRate:
+    """Q6: taxa de conversão acumulada de um grupo do início do dia até o fim de uma hora."""
+
+    hora: int
+    grupo: str
+    sessoes_acumuladas: int
+    conversoes_acumuladas: int
+    taxa_acumulada: float
+
+
+@dataclass(frozen=True)
+class TimeResult:
+    """Q6: comportamento ao longo do dia.
+
+    Attributes:
+        taxas: conversão por hora e por período, por grupo, com IC de Wilson.
+        acumulada: taxa acumulada hora a hora; se as curvas se estabilizam cedo e não se
+            cruzam, o efeito é estável ao longo do dia.
+        periodos: diferença Nível 0 − Nível 1 em cada período, com correção de Holm.
+    """
+
+    taxas: tuple[TimeRate, ...]
+    acumulada: tuple[CumulativeRate, ...]
+    periodos: tuple[SegmentTest, ...]
+
+
 def results_to_frame(results: tuple) -> pd.DataFrame:
     """Converte uma tupla de resultados (dataclasses) numa tabela, uma linha por registro."""
     return pd.DataFrame([asdict(r) for r in results])
@@ -300,12 +342,15 @@ class ABTestAnalyzer:
         """Diferença de conversão por segmento, com correção de Holm sobre todos os segmentos.
 
         Todos os segmentos de todas as dimensões formam uma única família de testes: quanto
-        mais recortes, maior a chance de um falso positivo, e o Holm compensa isso.
+        mais recortes, maior a chance de um falso positivo, e o Holm compensa isso. Segmentos
+        sem sessões em um dos grupos ficam de fora, pois não há o que comparar.
         """
         raw = []
         for dimension in dimensions:
             for segment, df in self.sessions.groupby(dimension, observed=True):
                 n0, c0, n1, c1 = _group_counts(df)
+                if n0 == 0 or n1 == 0:
+                    continue
                 _, p_value, low, high = two_proportion_test(c0, n0, c1, n1)
                 _, p_srm = srm_test([n0, n1])
                 raw.append((dimension, str(segment), n0, c0, n1, c1, low, high, p_value, p_srm))
@@ -354,6 +399,35 @@ class ABTestAnalyzer:
             p_interacao_grupo_device=likelihood_ratio_test(interaction, additive),
         )
 
+    def q6(self) -> TimeResult:
+        """Conversão ao longo do dia: por hora, por período e acumulada, por grupo.
+
+        A base cobre um único dia, então a análise é intradiária. Por hora o n é pequeno
+        (≈ 30–90 sessões por grupo); os períodos de 6 h dão estimativas mais estáveis.
+        """
+        taxas = tuple(
+            _time_rate(df, grain, faixa, group)
+            for grain, column in (("hora", cfg.HOUR_OF_DAY), ("periodo", cfg.PERIOD))
+            for (faixa, group), df in self.sessions.groupby([column, cfg.GROUP], observed=True)
+        )
+        hourly = (
+            self.sessions.groupby([cfg.GROUP, cfg.HOUR_OF_DAY])[cfg.CONVERTED]
+            .agg(["size", "sum"])
+            .groupby(level=cfg.GROUP)
+            .cumsum()
+        )
+        acumulada = tuple(
+            CumulativeRate(
+                hora=int(hour),
+                grupo=group,
+                sessoes_acumuladas=int(row["size"]),
+                conversoes_acumuladas=int(row["sum"]),
+                taxa_acumulada=row["sum"] / row["size"],
+            )
+            for (group, hour), row in hourly.iterrows()
+        )
+        return TimeResult(taxas=taxas, acumulada=acumulada, periodos=self.segments((cfg.PERIOD,)))
+
     def q4(self) -> tuple[ProportionTestResult, ...]:
         """Significância da diferença de conversão, por sessão e nas duas visões por usuário.
 
@@ -370,6 +444,23 @@ def _conversion_rate(df: pd.DataFrame, group: str, unit: Unit) -> ConversionRate
     return ConversionRate(
         grupo=group,
         unidade=unit,
+        n=n,
+        conversoes=conversions,
+        taxa_conversao=conversions / n,
+        ic_inf=low,
+        ic_sup=high,
+    )
+
+
+def _time_rate(df: pd.DataFrame, grain: TimeGrain, faixa, group: str) -> TimeRate:
+    """Taxa de conversão e IC de Wilson de um grupo numa faixa do dia."""
+    n, conversions = len(df), int(df[cfg.CONVERTED].sum())
+    low, high = wilson_interval(conversions, n)
+    label = f"{faixa:02d}h" if grain == "hora" else str(faixa)
+    return TimeRate(
+        granularidade=grain,
+        faixa=label,
+        grupo=group,
         n=n,
         conversoes=conversions,
         taxa_conversao=conversions / n,

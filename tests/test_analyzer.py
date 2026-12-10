@@ -125,6 +125,29 @@ def test_segmentos_por_device_com_holm(make_sessions) -> None:
         assert segment.p_ajustado >= segment.p_valor
 
 
+def test_q6_taxas_por_hora_e_periodo(analyzer: ABTestAnalyzer) -> None:
+    q6 = analyzer.q6()
+    rates = _by_key(q6.taxas, "granularidade", "faixa", "grupo")
+    assert rates[("hora", "08h", L0)].taxa_conversao == pytest.approx(1 / 1)
+    assert rates[("hora", "09h", L0)].taxa_conversao == 0
+    manha_l0 = rates[("periodo", "manhã", L0)]
+    assert (manha_l0.n, manha_l0.conversoes) == (4, 3)  # 08h–11h; 12h já é tarde
+
+
+def test_q6_acumulada_termina_na_taxa_do_dia(analyzer: ABTestAnalyzer) -> None:
+    acumulada = analyzer.q6().acumulada
+    last = {g: max((r for r in acumulada if r.grupo == g), key=lambda r: r.hora) for g in (L0, L1)}
+    assert last[L0].taxa_acumulada == pytest.approx(3 / 5)
+    assert last[L1].taxa_acumulada == pytest.approx(1 / 3)
+    first_l0 = min((r for r in acumulada if r.grupo == L0), key=lambda r: r.hora)
+    assert (first_l0.hora, first_l0.sessoes_acumuladas) == (8, 1)
+
+
+def test_q6_periodo_sem_um_dos_grupos_fica_fora_do_teste(analyzer: ABTestAnalyzer) -> None:
+    periods = {s.segmento for s in analyzer.q6().periodos}
+    assert periods == {"tarde"}  # a manhã só tem sessões do Nível 0
+
+
 def test_resultados_viram_tabela_com_nomes_sem_acento(analyzer: ABTestAnalyzer) -> None:
     table = results_to_frame(analyzer.q3())
     assert len(table) == 6
