@@ -87,11 +87,11 @@ def test_todos_os_erros_numa_mensagem(valid_df: pd.DataFrame) -> None:
 
 
 def test_arquivo_inexistente_explica_o_que_fazer(tmp_path) -> None:
-    with pytest.raises(FileNotFoundError, match="Copie o xlsx do desafio"):
+    with pytest.raises(FileNotFoundError, match="deve estar em data/raw"):
         load_raw(tmp_path / "nao_existe.xlsx")
 
 
-@pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="dados não versionados")
+@pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="xlsx ausente em data/raw/")
 def test_arquivo_real_e_valido() -> None:
     df = load_raw()
     assert df.shape == (2305, 8)

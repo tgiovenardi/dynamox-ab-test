@@ -37,14 +37,13 @@ def load_raw(path: Path = cfg.RAW_DATA_PATH) -> pd.DataFrame:
         path: caminho do arquivo xlsx. Por padrão, `data/raw/ab_test_data.xlsx`.
 
     Raises:
-        FileNotFoundError: se o arquivo não existir (os dados não são versionados no Git).
+        FileNotFoundError: se o arquivo não existir.
         ValueError: se o schema for inválido (ver `validate_schema`).
     """
     if not path.exists():
         raise FileNotFoundError(
             f"Arquivo de dados não encontrado: {path}\n"
-            "Os dados não são versionados. Copie o xlsx do desafio para "
-            "data/raw/ab_test_data.xlsx e rode novamente."
+            "O xlsx do teste A/B deve estar em data/raw/ab_test_data.xlsx."
         )
     df = pd.read_excel(path, sheet_name=cfg.RAW_SHEET_NAME)
     return validate_schema(df)
