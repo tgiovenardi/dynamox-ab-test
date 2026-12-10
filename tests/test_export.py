@@ -4,9 +4,11 @@ import re
 
 import pandas as pd
 import pytest
+from google.cloud import bigquery
+from google.cloud.bigquery import _pandas_helpers
 
 from abtest import config as cfg
-from abtest.export import CsvSink, build_output_tables, conform
+from abtest.export import BigQuerySink, CsvSink, build_output_tables, conform
 from abtest.loader import load_raw
 from abtest.preparation import prepare
 from abtest.tables import TABLES, Column, TableSpec
@@ -147,3 +149,64 @@ def test_csv_sink_grava_um_arquivo_por_tabela_e_substitui(tmp_path):
 
     lines = (tmp_path / "saida" / "exemplo.csv").read_text(encoding="utf-8").splitlines()
     assert lines == ["nome,contagem,ativo", "Nível 0,1,True", ",,"]
+
+
+# --- BigQuerySink -------------------------------------------------------------------------
+
+
+class _FakeJob:
+    def result(self) -> None:
+        return None
+
+
+class _FakeClient:
+    """Registra as chamadas que o `BigQuerySink` faz ao cliente do BigQuery."""
+
+    project = "projeto-teste"
+
+    def __init__(self) -> None:
+        self.datasets: list[tuple] = []
+        self.loads: list[tuple] = []
+
+    def create_dataset(self, dataset, exists_ok=False):
+        self.datasets.append((dataset, exists_ok))
+        return dataset
+
+    def load_table_from_dataframe(self, frame, destination, job_config=None):
+        self.loads.append((frame, destination, job_config))
+        return _FakeJob()
+
+
+def test_bigquery_sink_cria_dataset_e_substitui_cada_tabela():
+    client = _FakeClient()
+    frames = {spec.name: pd.DataFrame(columns=spec.column_names) for spec in TABLES[:2]}
+    BigQuerySink(client).write(frames)
+
+    [(dataset, exists_ok)] = client.datasets
+    assert (dataset.project, dataset.dataset_id, dataset.location) == (
+        "projeto-teste",
+        "abtest",
+        "US",
+    )
+    assert exists_ok
+
+    assert [destination for _, destination, _ in client.loads] == [
+        f"projeto-teste.abtest.{spec.name}" for spec in TABLES[:2]
+    ]
+    for (_, _, job_config), spec in zip(client.loads, TABLES[:2], strict=True):
+        assert job_config.write_disposition == "WRITE_TRUNCATE"
+        assert job_config.destination_table_description == spec.description
+        assert [(f.name, f.field_type, f.description) for f in job_config.schema] == [
+            (c.name, c.type, c.description) for c in spec.columns
+        ]
+
+
+@needs_raw
+def test_tabelas_convertem_para_o_schema_do_bigquery(tables):
+    """A conversão para Arrow é o passo que a biblioteca faz antes de enviar a carga."""
+    for spec in TABLES:
+        schema = [bigquery.SchemaField(c.name, c.type) for c in spec.columns]
+        arrow = _pandas_helpers.dataframe_to_arrow(tables[spec.name], schema)
+        assert arrow.num_rows == len(tables[spec.name])
+        nulls = sum(column.null_count for column in arrow.columns)
+        assert nulls == tables[spec.name].isna().sum().sum()

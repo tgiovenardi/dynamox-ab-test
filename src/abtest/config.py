@@ -4,7 +4,10 @@ Todas as constantes usadas pelos demais módulos ficam aqui, para que nenhum val
 "mágico" (nome de coluna, caminho, nível de significância) apareça espalhado pelo código.
 """
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 # --- Caminhos -----------------------------------------------------------------------------
 
@@ -13,6 +16,15 @@ RAW_DATA_PATH = PROJECT_ROOT / "data" / "raw" / "ab_test_data.xlsx"
 RAW_SHEET_NAME = "ab_data"
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
 FIGURES_DIR = PROJECT_ROOT / "reports" / "figures"
+
+# --- BigQuery -----------------------------------------------------------------------------
+
+# O ID do projeto do Google Cloud vem do `.env` (ver `.env.example`) ou de uma variável de
+# ambiente; sem ele, o pipeline só grava os CSVs.
+load_dotenv(PROJECT_ROOT / ".env")
+GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID") or None
+BQ_DATASET = "abtest"
+BQ_LOCATION = "US"
 
 # --- Colunas ------------------------------------------------------------------------------
 

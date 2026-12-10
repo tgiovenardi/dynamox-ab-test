@@ -2,7 +2,7 @@
 
 `build_output_tables` devolve uma tabela por item de `tables.TABLES`, já com as colunas na
 ordem e nos tipos do catálogo. Um `Sink` recebe essas tabelas e as grava num destino: o
-`CsvSink` grava um CSV por tabela.
+`CsvSink` grava um CSV por tabela e o `BigQuerySink` carrega cada uma como tabela do BigQuery.
 """
 
 from dataclasses import asdict, dataclass
@@ -11,6 +11,8 @@ from typing import Protocol
 
 import numpy as np
 import pandas as pd
+import pydata_google_auth
+from google.cloud import bigquery
 
 from abtest import config as cfg
 from abtest.analyzer import (
@@ -26,6 +28,9 @@ from abtest.analyzer import (
 )
 from abtest.preparation import PreparedData
 from abtest.tables import TABLES, TableSpec
+
+_SPECS = {spec.name: spec for spec in TABLES}
+_BIGQUERY_SCOPES = ("https://www.googleapis.com/auth/bigquery",)
 
 # Sufixo das colunas de cada grupo nas tabelas largas.
 _SUFFIX = {cfg.LEVEL_0: "_nivel_0", cfg.LEVEL_1: "_nivel_1"}
@@ -61,6 +66,54 @@ class CsvSink:
         self.directory.mkdir(parents=True, exist_ok=True)
         for name, frame in tables.items():
             frame.to_csv(self.directory / f"{name}.csv", index=False)
+
+
+@dataclass(frozen=True)
+class BigQuerySink:
+    """Carrega cada tabela em `<projeto>.<dataset>.<nome>`, substituindo a versão anterior.
+
+    O schema, a descrição da tabela e a de cada coluna vêm do catálogo (`tables.py`). A carga
+    é um *load job* com `WRITE_TRUNCATE`: o BigQuery Sandbox não aceita DML, e substituir a
+    tabela torna a publicação idempotente.
+
+    Args:
+        client: cliente do BigQuery (ou um objeto com a mesma interface, nos testes).
+    """
+
+    client: bigquery.Client
+    dataset: str = cfg.BQ_DATASET
+    location: str = cfg.BQ_LOCATION
+
+    def write(self, tables: dict[str, pd.DataFrame]) -> None:
+        dataset = bigquery.Dataset(f"{self.client.project}.{self.dataset}")
+        dataset.location = self.location
+        dataset.description = "Tabelas de saída da análise do teste A/B do menu lateral."
+        self.client.create_dataset(dataset, exists_ok=True)
+        for name, frame in tables.items():
+            spec = _SPECS[name]
+            job_config = bigquery.LoadJobConfig(
+                schema=[
+                    bigquery.SchemaField(column.name, column.type, description=column.description)
+                    for column in spec.columns
+                ],
+                write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
+                destination_table_description=spec.description,
+            )
+            self.client.load_table_from_dataframe(
+                frame,
+                f"{dataset.project}.{dataset.dataset_id}.{name}",
+                job_config=job_config,
+            ).result()
+
+
+def bigquery_client(project_id: str) -> bigquery.Client:
+    """Cliente do BigQuery autenticado com a conta Google do usuário.
+
+    Na primeira execução abre o navegador para o login; o token fica em cache local e é
+    reutilizado nas seguintes.
+    """
+    credentials = pydata_google_auth.get_user_credentials(list(_BIGQUERY_SCOPES))
+    return bigquery.Client(project=project_id, credentials=credentials, location=cfg.BQ_LOCATION)
 
 
 def build_output_tables(prepared: PreparedData) -> dict[str, pd.DataFrame]:
