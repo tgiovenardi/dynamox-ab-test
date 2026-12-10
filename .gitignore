@@ -28,3 +28,6 @@ data/processed/*
 Thumbs.db
 .vscode/
 .idea/
+
+# Configuração local
+.env
