@@ -58,6 +58,21 @@ COUNTRIES = (
     "Reino Unido",
 )
 
+# --- Colunas criadas na preparação --------------------------------------------------------
+
+CONTAMINATED = "contaminado"  # user_id que aparece nos dois grupos
+PERIOD = "periodo_dia"
+DURATION_PROFILE = "perfil_duracao"
+
+# Períodos do dia: limites de hora [início, fim) e rótulos.
+PERIOD_BINS = (0, 6, 12, 18, 24)
+PERIOD_LABELS = ("madrugada", "manhã", "tarde", "noite")
+
+# Perfis de duração entre convertidos (s): os dados formam três grupos bem separados,
+# em torno de ~4 s, ~19 s e de 30 a 64 s.
+DURATION_PROFILE_BINS = (0, 10, 30, float("inf"))
+DURATION_PROFILE_LABELS = ("curto", "médio", "longo")
+
 # --- Parâmetros estatísticos --------------------------------------------------------------
 
 ALPHA = 0.05  # nível de significância, teste bilateral (definição pré-registrada)
