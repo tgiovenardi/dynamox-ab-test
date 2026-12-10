@@ -14,11 +14,14 @@ dependencies = [
     "statsmodels>=0.15",
     "matplotlib>=3.10",
     "jupyter>=1.1",
+    "google-cloud-bigquery>=3.47",
+    "pyarrow>=26.0",
+    "pydata-google-auth>=1.9",
+    "python-dotenv>=1.2",
 ]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.17", "pytest>=9.2"]
-sql = ["duckdb>=2.0"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/abtest"]
