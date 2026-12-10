@@ -13,6 +13,7 @@ from abtest import config as cfg
 from abtest.preparation import to_user_level
 from abtest.stats import (
     bootstrap_mean_diff,
+    holm_adjust,
     mann_whitney,
     minimum_detectable_effect,
     srm_test,
@@ -122,6 +123,35 @@ class ProportionTestResult:
     p_valor: float
     mde: float
     significativo: bool
+
+
+@dataclass(frozen=True)
+class SegmentTest:
+    """Q5: comparação Nível 0 − Nível 1 dentro de um segmento (um device ou um país).
+
+    Attributes:
+        p_ajustado: p-valor corrigido por Holm sobre todos os segmentos testados juntos.
+        proporcao_nivel_0: fração das sessões do segmento alocadas ao Nível 0.
+        p_srm: p-valor do teste de SRM no segmento (sem correção), para localizar a origem do
+            desbalanceamento entre os grupos.
+    """
+
+    dimensao: str
+    segmento: str
+    n_nivel_0: int
+    conversoes_nivel_0: int
+    n_nivel_1: int
+    conversoes_nivel_1: int
+    taxa_nivel_0: float
+    taxa_nivel_1: float
+    diferenca: float
+    ic_inf: float
+    ic_sup: float
+    p_valor: float
+    p_ajustado: float
+    significativo: bool
+    proporcao_nivel_0: float
+    p_srm: float
 
 
 def results_to_frame(results: tuple) -> pd.DataFrame:
@@ -235,6 +265,47 @@ class ABTestAnalyzer:
             for group in cfg.GROUPS
         )
 
+    def segments(
+        self, dimensions: tuple[str, ...] = (cfg.DEVICE, cfg.COUNTRY)
+    ) -> tuple[SegmentTest, ...]:
+        """Diferença de conversão por segmento, com correção de Holm sobre todos os segmentos.
+
+        Todos os segmentos de todas as dimensões formam uma única família de testes: quanto
+        mais recortes, maior a chance de um falso positivo, e o Holm compensa isso.
+        """
+        raw = []
+        for dimension in dimensions:
+            for segment, df in self.sessions.groupby(dimension, observed=True):
+                n0, c0, n1, c1 = _group_counts(df)
+                _, p_value, low, high = two_proportion_test(c0, n0, c1, n1)
+                _, p_srm = srm_test([n0, n1])
+                raw.append((dimension, str(segment), n0, c0, n1, c1, low, high, p_value, p_srm))
+
+        adjusted = holm_adjust([row[8] for row in raw])
+        return tuple(
+            SegmentTest(
+                dimensao=dimension,
+                segmento=segment,
+                n_nivel_0=n0,
+                conversoes_nivel_0=c0,
+                n_nivel_1=n1,
+                conversoes_nivel_1=c1,
+                taxa_nivel_0=c0 / n0,
+                taxa_nivel_1=c1 / n1,
+                diferenca=c0 / n0 - c1 / n1,
+                ic_inf=low,
+                ic_sup=high,
+                p_valor=p_value,
+                p_ajustado=p_adj,
+                significativo=p_adj < cfg.ALPHA,
+                proporcao_nivel_0=n0 / (n0 + n1),
+                p_srm=p_srm,
+            )
+            for (dimension, segment, n0, c0, n1, c1, low, high, p_value, p_srm), p_adj in zip(
+                raw, adjusted, strict=True
+            )
+        )
+
     def q4(self) -> tuple[ProportionTestResult, ...]:
         """Significância da diferença de conversão, por sessão e nas duas visões por usuário.
 
@@ -259,11 +330,19 @@ def _conversion_rate(df: pd.DataFrame, group: str, unit: Unit) -> ConversionRate
     )
 
 
-def _proportion_test(df: pd.DataFrame, unit: Unit) -> ProportionTestResult:
-    """Z-test de duas proporções, IC da diferença, lift e MDE entre Nível 0 e Nível 1."""
-    counts = df.groupby(cfg.GROUP)[cfg.CONVERTED].agg(["size", "sum"])
+def _group_counts(df: pd.DataFrame) -> tuple[int, int, int, int]:
+    """Sessões e conversões de cada grupo: (n Nível 0, conv. Nível 0, n Nível 1, conv. Nível 1)."""
+    counts = (
+        df.groupby(cfg.GROUP)[cfg.CONVERTED].agg(["size", "sum"]).reindex(cfg.GROUPS, fill_value=0)
+    )
     n0, c0 = (int(v) for v in counts.loc[cfg.LEVEL_0])
     n1, c1 = (int(v) for v in counts.loc[cfg.LEVEL_1])
+    return n0, c0, n1, c1
+
+
+def _proportion_test(df: pd.DataFrame, unit: Unit) -> ProportionTestResult:
+    """Z-test de duas proporções, IC da diferença, lift e MDE entre Nível 0 e Nível 1."""
+    n0, c0, n1, c1 = _group_counts(df)
     z, p_value, low, high = two_proportion_test(c0, n0, c1, n1)
     rate_0, rate_1 = c0 / n0, c1 / n1
     return ProportionTestResult(

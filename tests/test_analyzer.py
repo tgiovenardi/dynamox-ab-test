@@ -104,6 +104,27 @@ def test_q4_lift_indefinido_sem_conversoes_no_nivel_1(analyzer: ABTestAnalyzer) 
     assert math.isnan(excluded.lift_relativo)
 
 
+def test_segmentos_por_device_com_holm(make_sessions) -> None:
+    rows = [
+        (1, "08:00", L0, 1, 4.0),
+        (2, "08:10", L0, 0, 0.0),
+        (3, "08:20", L1, 0, 0.0),
+        (4, "08:30", L0, 1, 4.0),
+        (5, "08:40", L1, 1, 4.0),
+        (6, "08:50", L1, 0, 0.0),
+    ]
+    devices = ["Desktop", "Desktop", "Desktop", "Tablet", "Tablet", "Tablet"]
+    sessions = prepare(make_sessions(rows).assign(**{cfg.DEVICE: devices})).sessions
+    segments = _by_key(ABTestAnalyzer(sessions).segments((cfg.DEVICE,)), "segmento")
+
+    desktop = segments[("Desktop",)]
+    assert (desktop.n_nivel_0, desktop.conversoes_nivel_0) == (2, 1)
+    assert (desktop.n_nivel_1, desktop.conversoes_nivel_1) == (1, 0)
+    assert desktop.proporcao_nivel_0 == pytest.approx(2 / 3)
+    for segment in segments.values():
+        assert segment.p_ajustado >= segment.p_valor
+
+
 def test_resultados_viram_tabela_com_nomes_sem_acento(analyzer: ABTestAnalyzer) -> None:
     table = results_to_frame(analyzer.q3())
     assert len(table) == 6
@@ -116,6 +137,7 @@ def test_analyzer_nao_altera_a_base(make_sessions) -> None:
     original = sessions.copy()
     analyzer = ABTestAnalyzer(sessions)
     analyzer.srm(), analyzer.q1(), analyzer.q2(), analyzer.q3(), analyzer.q4()
+    analyzer.segments()
     pd.testing.assert_frame_equal(sessions, original)
 
 
