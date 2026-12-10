@@ -32,27 +32,12 @@ tabelas que alimentam o dashboard:
 
 A descrição de cada coluna está em `src/abtest/tables.py`.
 
-### Publicação no BigQuery (opcional)
+### Dashboard e BigQuery
 
-As mesmas tabelas podem ser carregadas no BigQuery, de onde o dashboard lê os dados. O BigQuery
-Sandbox é gratuito e não exige cartão de crédito.
-
-1. Em [console.cloud.google.com/bigquery](https://console.cloud.google.com/bigquery), crie um
-   projeto sem conta de faturamento (o rótulo "Sandbox" aparece ao lado do nome).
-2. Copie `.env.example` para `.env` e preencha o ID do projeto: `GCP_PROJECT_ID=meu-projeto`.
-3. Rode:
-
-   ```bash
-   python main.py --publish bigquery
-   ```
-
-   Na primeira execução o terminal mostra um link de login do Google (e tenta abri-lo no
-   navegador). Depois de autorizar o acesso ao BigQuery, o token fica em cache local e as
-   execuções seguintes não pedem login.
-
-O pipeline cria o dataset `abtest` (localização `US`) e carrega as 5 tabelas, com a descrição de
-cada tabela e coluna. Cada execução substitui as tabelas, então rodar de novo não duplica dados.
-No Sandbox as tabelas expiram em 60 dias; basta rodar o comando outra vez para recriá-las.
+O dashboard não calcula nada: lê as tabelas que `python main.py --publish bigquery` carrega no
+BigQuery. Para publicar num projeto próprio (BigQuery Sandbox, gratuito), preencha
+`GCP_PROJECT_ID` no `.env` (modelo em `.env.example`) e rode o comando; o primeiro uso pede
+login na conta Google.
 
 ## Estrutura
 
