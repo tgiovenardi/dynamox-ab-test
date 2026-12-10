@@ -14,9 +14,23 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows (Linux/macOS: source .venv/bin/activate)
 pip install -e ".[dev]"
 
+python main.py                  # análises completas; tabelas de saída em data/processed/
 ruff check .
 pytest
 ```
+
+`main.py` lê `data/raw/ab_test_data.xlsx`, aplica a limpeza, roda as análises e grava as
+tabelas que alimentam o dashboard:
+
+| Tabela | Conteúdo |
+|---|---|
+| `resultados_teste` | Um registro por unidade de análise: taxas, diferença com IC, p-valor, tempo, engajamento, odds ratio e SRM |
+| `serie_temporal` | Conversão por hora, por período do dia e acumulada, por grupo |
+| `segmentos` | Diferença de conversão por device, país e período, com p-valor ajustado por Holm |
+| `qualidade_dados` | Linhas antes e depois de cada passo da limpeza |
+| `ab_clean` | Base limpa, uma linha por sessão |
+
+A descrição de cada coluna está em `src/abtest/tables.py`.
 
 ## Estrutura
 
@@ -25,6 +39,7 @@ data/raw/          # dados originais (versionados, nunca editados)
 data/processed/    # saídas geradas para o dashboard (não versionadas)
 src/abtest/        # código da análise
 tests/             # testes (pytest)
+main.py            # pipeline ponta a ponta
 ```
 
 ## Definições pré-registradas
