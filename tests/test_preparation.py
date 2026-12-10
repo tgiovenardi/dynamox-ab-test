@@ -19,24 +19,8 @@ from abtest.preparation import (
 L0, L1 = cfg.LEVEL_0, cfg.LEVEL_1
 
 
-def make_sessions(rows: list[tuple]) -> pd.DataFrame:
-    """Monta uma base no formato bruto a partir de (user_id, 'HH:MM', grupo, converted, duração)."""
-    df = pd.DataFrame(
-        rows, columns=[cfg.USER_ID, "hora", cfg.GROUP, cfg.CONVERTED, cfg.SESSION_DURATION]
-    )
-    timestamp = pd.to_datetime("2024-06-01 " + df.pop("hora"))
-    return df.assign(
-        **{
-            cfg.DEVICE: "Desktop",
-            cfg.COUNTRY: "Brasil",
-            cfg.TIMESTAMP: timestamp,
-            cfg.HOUR_OF_DAY: timestamp.dt.hour,
-        }
-    )[list(cfg.SCHEMA)]
-
-
 @pytest.fixture
-def sessions() -> pd.DataFrame:
+def sessions(make_sessions) -> pd.DataFrame:
     """Uma duplicata exata, um par de quase-duplicatas e um usuário nos dois grupos."""
     return make_sessions(
         [
@@ -64,7 +48,7 @@ def test_quase_duplicata_vira_uma_sessao_sem_duracao(sessions: pd.DataFrame) -> 
     assert np.isnan(user2[cfg.SESSION_DURATION].item())
 
 
-def test_sessoes_distintas_no_mesmo_horario_sao_mantidas() -> None:
+def test_sessoes_distintas_no_mesmo_horario_sao_mantidas(make_sessions) -> None:
     df = make_sessions([(5, "14:09", L1, 1, 1.7), (5, "14:09", L0, 0, 0.0)])
     assert len(resolve_near_duplicates(df)) == 2
 
@@ -75,13 +59,13 @@ def test_marca_usuario_nos_dois_grupos(sessions: pd.DataFrame) -> None:
     assert flagged == {3}
 
 
-def test_periodo_do_dia() -> None:
+def test_periodo_do_dia(make_sessions) -> None:
     df = make_sessions([(1, f"{h:02d}:00", L0, 0, 0.0) for h in (0, 5, 6, 12, 18, 23)])
     periods = add_period(df)[cfg.PERIOD].astype(str).tolist()
     assert periods == ["madrugada", "madrugada", "manhã", "tarde", "noite", "noite"]
 
 
-def test_perfil_de_duracao() -> None:
+def test_perfil_de_duracao(make_sessions) -> None:
     df = make_sessions(
         [
             (1, "08:00", L0, 1, 4.0),
