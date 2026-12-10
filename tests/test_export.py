@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from abtest import config as cfg
-from abtest.export import build_output_tables, conform
+from abtest.export import CsvSink, build_output_tables, conform
 from abtest.loader import load_raw
 from abtest.preparation import prepare
 from abtest.tables import TABLES, Column, TableSpec
@@ -131,3 +131,19 @@ def test_montagem_e_deterministica(tables):
     again = build_output_tables(prepare(load_raw()))
     for name, frame in tables.items():
         pd.testing.assert_frame_equal(frame, again[name])
+
+
+# --- CsvSink ------------------------------------------------------------------------------
+
+
+def test_csv_sink_grava_um_arquivo_por_tabela_e_substitui(tmp_path):
+    table = conform(
+        pd.DataFrame({"nome": ["Nível 0", None], "contagem": [1, None], "ativo": [True, None]}),
+        SPEC,
+    )
+    sink = CsvSink(tmp_path / "saida")
+    sink.write({"exemplo": table.iloc[:1]})
+    sink.write({"exemplo": table})
+
+    lines = (tmp_path / "saida" / "exemplo.csv").read_text(encoding="utf-8").splitlines()
+    assert lines == ["nome,contagem,ativo", "Nível 0,1,True", ",,"]

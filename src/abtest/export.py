@@ -1,10 +1,13 @@
-"""Montagem das tabelas de saída a partir da base limpa e dos resultados do `ABTestAnalyzer`.
+"""Montagem das tabelas de saída e publicação em destinos plugáveis.
 
 `build_output_tables` devolve uma tabela por item de `tables.TABLES`, já com as colunas na
-ordem e nos tipos do catálogo, prontas para qualquer destino de publicação.
+ordem e nos tipos do catálogo. Um `Sink` recebe essas tabelas e as grava num destino: o
+`CsvSink` grava um CSV por tabela.
 """
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -38,6 +41,26 @@ _SEGMENT_ORDER = {
     cfg.COUNTRY: cfg.COUNTRIES,
     cfg.PERIOD: cfg.PERIOD_LABELS,
 }
+
+
+class Sink(Protocol):
+    """Destino de publicação das tabelas de saída."""
+
+    def write(self, tables: dict[str, pd.DataFrame]) -> None:
+        """Grava cada tabela, substituindo o conteúdo de uma execução anterior."""
+        ...
+
+
+@dataclass(frozen=True)
+class CsvSink:
+    """Grava cada tabela em `<directory>/<nome>.csv` (UTF-8, nulos como campo vazio)."""
+
+    directory: Path = cfg.PROCESSED_DIR
+
+    def write(self, tables: dict[str, pd.DataFrame]) -> None:
+        self.directory.mkdir(parents=True, exist_ok=True)
+        for name, frame in tables.items():
+            frame.to_csv(self.directory / f"{name}.csv", index=False)
 
 
 def build_output_tables(prepared: PreparedData) -> dict[str, pd.DataFrame]:
