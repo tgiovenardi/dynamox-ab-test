@@ -56,12 +56,26 @@ def test_q1_conta_usuarios_unicos_nas_tres_visoes(analyzer: ABTestAnalyzer) -> N
 
 
 def test_q2_duracao_so_entre_convertidas_com_duracao(analyzer: ABTestAnalyzer) -> None:
-    q2 = _by_key(analyzer.q2(), "grupo")
+    q2 = _by_key(analyzer.q2().por_grupo, "grupo")
     assert (q2[(L0,)].n_convertidas, q2[(L0,)].n_com_duracao) == (3, 2)
     assert q2[(L0,)].media == pytest.approx(15.0)
     assert q2[(L0,)].mediana == pytest.approx(15.0)
     assert q2[(L0,)].desvio_padrao == pytest.approx(math.sqrt(50))
     assert q2[(L1,)].media == pytest.approx(6.0)
+
+
+def test_q2_compara_os_grupos(analyzer: ABTestAnalyzer) -> None:
+    q2 = analyzer.q2()
+    assert q2.diferenca_media == pytest.approx(15.0 - 6.0)
+    assert q2.ic_inf <= q2.diferenca_media <= q2.ic_sup
+    assert 0 <= q2.p_mann_whitney <= 1
+
+
+def test_srm_compara_com_a_divisao_esperada(analyzer: ABTestAnalyzer) -> None:
+    srm = analyzer.srm()
+    assert (srm.n_nivel_0, srm.n_nivel_1) == (5, 3)
+    assert srm.proporcao_observada_nivel_0 == pytest.approx(5 / 8)
+    assert not srm.srm_detectado
 
 
 def test_q3_taxa_por_sessao_e_por_usuario(analyzer: ABTestAnalyzer) -> None:
@@ -74,6 +88,22 @@ def test_q3_taxa_por_sessao_e_por_usuario(analyzer: ABTestAnalyzer) -> None:
         assert rate.ic_inf <= rate.taxa_conversao <= rate.ic_sup
 
 
+def test_q4_diferenca_lift_e_sensibilidade(analyzer: ABTestAnalyzer) -> None:
+    q4 = _by_key(analyzer.q4(), "unidade")
+    assert set(q4) == {("sessao",), ("usuario_excluir",), ("usuario_primeira_exposicao",)}
+    session = q4[("sessao",)]
+    assert session.diferenca == pytest.approx(3 / 5 - 1 / 3)
+    assert session.lift_relativo == pytest.approx((3 / 5 - 1 / 3) / (1 / 3))
+    assert session.ic_inf <= session.diferenca <= session.ic_sup
+    assert session.significativo == (session.p_valor < cfg.ALPHA)
+
+
+def test_q4_lift_indefinido_sem_conversoes_no_nivel_1(analyzer: ABTestAnalyzer) -> None:
+    excluded = _by_key(analyzer.q4(), "unidade")[("usuario_excluir",)]
+    assert excluded.conversoes_nivel_1 == 0
+    assert math.isnan(excluded.lift_relativo)
+
+
 def test_resultados_viram_tabela_com_nomes_sem_acento(analyzer: ABTestAnalyzer) -> None:
     table = results_to_frame(analyzer.q3())
     assert len(table) == 6
@@ -81,10 +111,11 @@ def test_resultados_viram_tabela_com_nomes_sem_acento(analyzer: ABTestAnalyzer) 
 
 
 def test_analyzer_nao_altera_a_base(make_sessions) -> None:
-    sessions = prepare(make_sessions([(1, "08:00", L0, 1, 4.0), (2, "09:00", L1, 0, 0.0)])).sessions
+    rows = [(1, "08:00", L0, 1, 4.0), (2, "09:00", L1, 1, 2.0), (3, "10:00", L1, 0, 0.0)]
+    sessions = prepare(make_sessions(rows)).sessions
     original = sessions.copy()
     analyzer = ABTestAnalyzer(sessions)
-    analyzer.q1(), analyzer.q2(), analyzer.q3()
+    analyzer.srm(), analyzer.q1(), analyzer.q2(), analyzer.q3(), analyzer.q4()
     pd.testing.assert_frame_equal(sessions, original)
 
 
@@ -93,3 +124,9 @@ def test_base_real_taxa_por_sessao() -> None:
     q3 = _by_key(ABTestAnalyzer(prepare(load_raw()).sessions).q3(), "unidade", "grupo")
     assert (q3[("sessao", L0)].conversoes, q3[("sessao", L0)].n) == (550, 1364)
     assert (q3[("sessao", L1)].conversoes, q3[("sessao", L1)].n) == (112, 794)
+
+
+@pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="xlsx ausente em data/raw/")
+def test_base_real_conclusao_da_q4_vale_nas_tres_unidades() -> None:
+    q4 = ABTestAnalyzer(prepare(load_raw()).sessions).q4()
+    assert all(r.significativo and r.diferenca > 0 for r in q4)

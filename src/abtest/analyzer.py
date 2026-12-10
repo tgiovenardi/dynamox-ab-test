@@ -11,10 +11,30 @@ import pandas as pd
 
 from abtest import config as cfg
 from abtest.preparation import to_user_level
-from abtest.stats import wilson_interval
+from abtest.stats import (
+    bootstrap_mean_diff,
+    mann_whitney,
+    minimum_detectable_effect,
+    srm_test,
+    two_proportion_test,
+    wilson_interval,
+)
 
 UserView = Literal["todos", "excluir", "primeira_exposicao"]
 Unit = Literal["sessao", "usuario_excluir", "usuario_primeira_exposicao"]
+
+
+@dataclass(frozen=True)
+class SRMResult:
+    """Teste de *sample ratio mismatch* na alocação de sessões entre os grupos."""
+
+    n_nivel_0: int
+    n_nivel_1: int
+    proporcao_observada_nivel_0: float
+    proporcao_esperada_nivel_0: float
+    qui2: float
+    p_valor: float
+    srm_detectado: bool
 
 
 @dataclass(frozen=True)
@@ -47,6 +67,23 @@ class DurationSummary:
 
 
 @dataclass(frozen=True)
+class DurationResult:
+    """Q2: resumo por grupo e comparação Nível 0 − Nível 1 do tempo entre convertidos.
+
+    Attributes:
+        diferenca_media: média do Nível 0 menos média do Nível 1 (s), com IC por bootstrap.
+        p_mann_whitney: p-valor bilateral do Mann-Whitney U (compara as distribuições sem
+            supor normalidade; a duração é multimodal).
+    """
+
+    por_grupo: tuple[DurationSummary, ...]
+    diferenca_media: float
+    ic_inf: float
+    ic_sup: float
+    p_mann_whitney: float
+
+
+@dataclass(frozen=True)
 class ConversionRate:
     """Q3: taxa de conversão de um grupo numa unidade de análise, com IC de Wilson."""
 
@@ -57,6 +94,34 @@ class ConversionRate:
     taxa_conversao: float
     ic_inf: float
     ic_sup: float
+
+
+@dataclass(frozen=True)
+class ProportionTestResult:
+    """Q4: comparação da taxa de conversão entre os grupos numa unidade de análise.
+
+    A diferença é Nível 0 − Nível 1 (pontos de proporção) e o lift é relativo ao Nível 1.
+
+    Attributes:
+        mde: menor aumento absoluto sobre a taxa do Nível 1 detectável com poder
+            `config.POWER`, dados os tamanhos dos grupos.
+    """
+
+    unidade: Unit
+    n_nivel_0: int
+    conversoes_nivel_0: int
+    n_nivel_1: int
+    conversoes_nivel_1: int
+    taxa_nivel_0: float
+    taxa_nivel_1: float
+    diferenca: float
+    ic_inf: float
+    ic_sup: float
+    lift_relativo: float
+    z: float
+    p_valor: float
+    mde: float
+    significativo: bool
 
 
 def results_to_frame(results: tuple) -> pd.DataFrame:
@@ -77,6 +142,29 @@ class ABTestAnalyzer:
             "excluir": to_user_level(sessions, "excluir"),
             "primeira_exposicao": to_user_level(sessions, "primeira_exposicao"),
         }
+        self._conversion_bases: dict[Unit, pd.DataFrame] = {
+            "sessao": sessions,
+            "usuario_excluir": self.users["excluir"],
+            "usuario_primeira_exposicao": self.users["primeira_exposicao"],
+        }
+
+    def srm(self) -> SRMResult:
+        """Confere se a divisão de sessões entre os grupos segue `config.EXPECTED_SPLIT`.
+
+        A sessão é a unidade em que o grupo é atribuído, por isso o teste é feito nela.
+        """
+        counts = self.sessions[cfg.GROUP].value_counts()
+        n0, n1 = int(counts.get(cfg.LEVEL_0, 0)), int(counts.get(cfg.LEVEL_1, 0))
+        chi2, p_value = srm_test([n0, n1])
+        return SRMResult(
+            n_nivel_0=n0,
+            n_nivel_1=n1,
+            proporcao_observada_nivel_0=n0 / (n0 + n1),
+            proporcao_esperada_nivel_0=cfg.EXPECTED_SPLIT[0],
+            qui2=chi2,
+            p_valor=p_value,
+            srm_detectado=p_value < cfg.ALPHA,
+        )
 
     def q1(self) -> tuple[UserAccess, ...]:
         """Usuários únicos que acessaram a página, por grupo, nas três regras de contagem.
@@ -109,41 +197,51 @@ class ABTestAnalyzer:
             for group in cfg.GROUPS
         )
 
-    def q2(self) -> tuple[DurationSummary, ...]:
-        """Tempo de sessão por grupo, condicional à conversão.
+    def q2(self) -> DurationResult:
+        """Tempo de sessão por grupo, condicional à conversão, e comparação entre os grupos.
 
         Quem não converte tem duração 0, então a média sobre todas as sessões só repetiria a
         taxa de conversão. Sessões convertidas sem duração ficam fora da métrica.
         """
         converted = self.sessions[self.sessions[cfg.CONVERTED] == 1]
-        summaries = []
-        for group in cfg.GROUPS:
-            in_group = converted[converted[cfg.GROUP] == group]
-            duration = in_group[cfg.SESSION_DURATION].dropna()
-            summaries.append(
-                DurationSummary(
-                    grupo=group,
-                    n_convertidas=len(in_group),
-                    n_com_duracao=len(duration),
-                    media=float(duration.mean()),
-                    mediana=float(duration.median()),
-                    desvio_padrao=float(duration.std()),
-                )
+        by_group = {group: converted[converted[cfg.GROUP] == group] for group in cfg.GROUPS}
+        durations = {group: df[cfg.SESSION_DURATION].dropna() for group, df in by_group.items()}
+        summaries = tuple(
+            DurationSummary(
+                grupo=group,
+                n_convertidas=len(by_group[group]),
+                n_com_duracao=len(duration),
+                media=float(duration.mean()),
+                mediana=float(duration.median()),
+                desvio_padrao=float(duration.std()),
             )
-        return tuple(summaries)
+            for group, duration in durations.items()
+        )
+        level_0, level_1 = durations[cfg.LEVEL_0], durations[cfg.LEVEL_1]
+        diff, low, high = bootstrap_mean_diff(level_0, level_1)
+        return DurationResult(
+            por_grupo=summaries,
+            diferenca_media=diff,
+            ic_inf=low,
+            ic_sup=high,
+            p_mann_whitney=mann_whitney(level_0, level_1),
+        )
 
     def q3(self) -> tuple[ConversionRate, ...]:
         """Taxa de conversão por grupo: por sessão (principal) e por usuário (sensibilidade)."""
-        bases = {
-            "sessao": self.sessions,
-            "usuario_excluir": self.users["excluir"],
-            "usuario_primeira_exposicao": self.users["primeira_exposicao"],
-        }
         return tuple(
             _conversion_rate(base[base[cfg.GROUP] == group], group, unit)
-            for unit, base in bases.items()
+            for unit, base in self._conversion_bases.items()
             for group in cfg.GROUPS
         )
+
+    def q4(self) -> tuple[ProportionTestResult, ...]:
+        """Significância da diferença de conversão, por sessão e nas duas visões por usuário.
+
+        A sessão é a análise principal; as visões por usuário mostram se a conclusão depende
+        de como os `user_id` presentes nos dois grupos são tratados.
+        """
+        return tuple(_proportion_test(base, unit) for unit, base in self._conversion_bases.items())
 
 
 def _conversion_rate(df: pd.DataFrame, group: str, unit: Unit) -> ConversionRate:
@@ -158,4 +256,30 @@ def _conversion_rate(df: pd.DataFrame, group: str, unit: Unit) -> ConversionRate
         taxa_conversao=conversions / n,
         ic_inf=low,
         ic_sup=high,
+    )
+
+
+def _proportion_test(df: pd.DataFrame, unit: Unit) -> ProportionTestResult:
+    """Z-test de duas proporções, IC da diferença, lift e MDE entre Nível 0 e Nível 1."""
+    counts = df.groupby(cfg.GROUP)[cfg.CONVERTED].agg(["size", "sum"])
+    n0, c0 = (int(v) for v in counts.loc[cfg.LEVEL_0])
+    n1, c1 = (int(v) for v in counts.loc[cfg.LEVEL_1])
+    z, p_value, low, high = two_proportion_test(c0, n0, c1, n1)
+    rate_0, rate_1 = c0 / n0, c1 / n1
+    return ProportionTestResult(
+        unidade=unit,
+        n_nivel_0=n0,
+        conversoes_nivel_0=c0,
+        n_nivel_1=n1,
+        conversoes_nivel_1=c1,
+        taxa_nivel_0=rate_0,
+        taxa_nivel_1=rate_1,
+        diferenca=rate_0 - rate_1,
+        ic_inf=low,
+        ic_sup=high,
+        lift_relativo=(rate_0 - rate_1) / rate_1 if rate_1 > 0 else float("nan"),
+        z=z,
+        p_valor=p_value,
+        mde=minimum_detectable_effect(rate_1, n1, n0),
+        significativo=p_value < cfg.ALPHA,
     )
