@@ -8,6 +8,7 @@ from statsmodels.stats.proportion import proportion_effectsize, proportions_ztes
 
 from abtest.stats import (
     bootstrap_mean_diff,
+    holm_adjust,
     mann_whitney,
     minimum_detectable_effect,
     srm_test,
@@ -85,3 +86,12 @@ def test_bootstrap_reproduzivel_e_cobre_a_diferenca() -> None:
     diff, low, high = first
     assert diff == pytest.approx(a.mean() - b.mean())
     assert low < 8 < high
+
+
+def test_holm_confere_com_calculo_manual() -> None:
+    # Ordenados: 0,01·3 = 0,03; 0,02·2 = 0,04; 0,04·1 = 0,04 (monotonicidade mantida).
+    assert holm_adjust([0.04, 0.01, 0.02]) == pytest.approx([0.04, 0.03, 0.04])
+
+
+def test_holm_limita_em_um() -> None:
+    assert holm_adjust([0.6, 0.7]) == pytest.approx([1.0, 1.0])

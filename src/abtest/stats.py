@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 import numpy as np
 from scipy import stats as sps
+from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.power import NormalIndPower
 from statsmodels.stats.proportion import (
     confint_proportions_2indep,
@@ -113,3 +114,13 @@ def bootstrap_mean_diff(
     means_b = rng.choice(b, size=(n_resamples, len(b))).mean(axis=1)
     low, high = np.quantile(means_a - means_b, [alpha / 2, 1 - alpha / 2])
     return float(a.mean() - b.mean()), float(low), float(high)
+
+
+def holm_adjust(p_values: Sequence[float]) -> list[float]:
+    """P-valores ajustados pelo método de Holm para múltiplas comparações.
+
+    Controla a probabilidade de ao menos um falso positivo na família de testes (FWER), como
+    Bonferroni, mas é menos conservador: o menor p-valor é multiplicado por m, o seguinte por
+    m − 1, e assim por diante, mantendo a ordem.
+    """
+    return [float(p) for p in multipletests(p_values, method="holm")[1]]
