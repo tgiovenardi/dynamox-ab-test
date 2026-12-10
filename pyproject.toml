@@ -12,7 +12,7 @@ dependencies = [
     "openpyxl>=3.1",
     "scipy>=1.17",
     "statsmodels>=0.15",
-    "plotly>=7.2",
+    "matplotlib>=3.10",
     "jupyter>=1.1",
 ]
 
