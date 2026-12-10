@@ -1,9 +1,20 @@
 """Funções estatísticas usadas pelo `ABTestAnalyzer`.
 
 Cada função recebe números ou arrays e devolve números, sem depender do formato da base.
+Os testes são bilaterais e usam `config.ALPHA` por padrão.
 """
 
-from statsmodels.stats.proportion import proportion_confint
+import math
+from collections.abc import Sequence
+
+import numpy as np
+from scipy import stats as sps
+from statsmodels.stats.power import NormalIndPower
+from statsmodels.stats.proportion import (
+    confint_proportions_2indep,
+    proportion_confint,
+    proportions_ztest,
+)
 
 from abtest import config as cfg
 
@@ -19,3 +30,86 @@ def wilson_interval(successes: int, n: int, alpha: float = cfg.ALPHA) -> tuple[f
     """
     low, high = proportion_confint(successes, n, alpha=alpha, method="wilson")
     return float(low), float(high)
+
+
+def srm_test(
+    counts: Sequence[int], expected_split: Sequence[float] = cfg.EXPECTED_SPLIT
+) -> tuple[float, float]:
+    """Teste de *sample ratio mismatch*: qui-quadrado de aderência à divisão esperada.
+
+    Um p-valor baixo indica que a alocação entre os grupos não seguiu o desenho do teste,
+    o que pode sinalizar falha na aleatorização ou na coleta.
+
+    Returns:
+        Estatística qui-quadrado e p-valor.
+    """
+    total = sum(counts)
+    expected = [total * share for share in expected_split]
+    chi2, p_value = sps.chisquare(counts, f_exp=expected)
+    return float(chi2), float(p_value)
+
+
+def two_proportion_test(
+    successes_a: int, n_a: int, successes_b: int, n_b: int, alpha: float = cfg.ALPHA
+) -> tuple[float, float, float, float]:
+    """Z-test de duas proporções (variância agrupada) e IC da diferença `p_a - p_b`.
+
+    O IC usa o método de Newcombe (baseado em Wilson), mais estável que o de Wald quando
+    uma das taxas é baixa.
+
+    Returns:
+        Estatística z, p-valor, limite inferior e limite superior do IC da diferença.
+    """
+    z, p_value = proportions_ztest([successes_a, successes_b], [n_a, n_b])
+    low, high = confint_proportions_2indep(
+        successes_a, n_a, successes_b, n_b, method="newcomb", alpha=alpha
+    )
+    return float(z), float(p_value), float(low), float(high)
+
+
+def minimum_detectable_effect(
+    p_base: float,
+    n_base: int,
+    n_other: int,
+    alpha: float = cfg.ALPHA,
+    power: float = cfg.POWER,
+) -> float:
+    """Menor aumento absoluto sobre `p_base` detectável com o poder e os tamanhos dados.
+
+    Resolve o tamanho de efeito de Cohen (h) para um teste bilateral e converte de volta para
+    diferença de proporções. Indica se o teste tinha tamanho suficiente para efeitos
+    relevantes, sem recorrer ao "poder observado", que só reexpressa o p-valor.
+    """
+    h = NormalIndPower().solve_power(
+        effect_size=None, nobs1=n_base, ratio=n_other / n_base, alpha=alpha, power=power
+    )
+    p_detectable = math.sin(math.asin(math.sqrt(p_base)) + h / 2) ** 2
+    return p_detectable - p_base
+
+
+def mann_whitney(a: Sequence[float], b: Sequence[float]) -> float:
+    """P-valor bilateral do teste de Mann-Whitney U (não assume normalidade)."""
+    return float(sps.mannwhitneyu(a, b, alternative="two-sided").pvalue)
+
+
+def bootstrap_mean_diff(
+    a: Sequence[float],
+    b: Sequence[float],
+    alpha: float = cfg.ALPHA,
+    n_resamples: int = cfg.N_BOOTSTRAP,
+    seed: int = cfg.RANDOM_SEED,
+) -> tuple[float, float, float]:
+    """Diferença de médias `mean(a) - mean(b)` com IC percentil por bootstrap.
+
+    Cada grupo é reamostrado com reposição de forma independente. A semente fixa torna o
+    resultado reproduzível.
+
+    Returns:
+        Diferença observada, limite inferior e limite superior do IC.
+    """
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    rng = np.random.default_rng(seed)
+    means_a = rng.choice(a, size=(n_resamples, len(a))).mean(axis=1)
+    means_b = rng.choice(b, size=(n_resamples, len(b))).mean(axis=1)
+    low, high = np.quantile(means_a - means_b, [alpha / 2, 1 - alpha / 2])
+    return float(a.mean() - b.mean()), float(low), float(high)

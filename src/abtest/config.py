@@ -76,3 +76,11 @@ DURATION_PROFILE_LABELS = ("curto", "médio", "longo")
 # --- Parâmetros estatísticos --------------------------------------------------------------
 
 ALPHA = 0.05  # nível de significância, teste bilateral (definição pré-registrada)
+
+# Divisão esperada entre Nível 0 e Nível 1 para o teste de SRM. O enunciado não informa o
+# desenho do teste; 50/50 é a hipótese padrão de um A/B com dois braços.
+EXPECTED_SPLIT = (0.5, 0.5)
+
+POWER = 0.80  # poder alvo para o efeito mínimo detectável
+N_BOOTSTRAP = 10_000  # reamostragens do bootstrap
+RANDOM_SEED = 42  # semente fixa: resultados do bootstrap reproduzíveis
