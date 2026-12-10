@@ -1,6 +1,7 @@
 """Testes das funções estatísticas contra valores de referência e scipy/statsmodels."""
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats as sps
 from statsmodels.stats.power import NormalIndPower
@@ -8,9 +9,12 @@ from statsmodels.stats.proportion import proportion_effectsize, proportions_ztes
 
 from abtest.stats import (
     bootstrap_mean_diff,
+    fit_logistic,
     holm_adjust,
+    likelihood_ratio_test,
     mann_whitney,
     minimum_detectable_effect,
+    odds_ratios,
     srm_test,
     two_proportion_test,
     wilson_interval,
@@ -95,3 +99,31 @@ def test_holm_confere_com_calculo_manual() -> None:
 
 def test_holm_limita_em_um() -> None:
     assert holm_adjust([0.6, 0.7]) == pytest.approx([1.0, 1.0])
+
+
+@pytest.fixture
+def logistic_data() -> pd.DataFrame:
+    """5.000 linhas simuladas com odds ratio 3 para `grupo = B` e nenhum efeito de `cor`."""
+    rng = np.random.default_rng(1)
+    n = 5000
+    df = pd.DataFrame({"grupo": rng.choice(["A", "B"], n), "cor": rng.choice(["x", "y"], n)})
+    logit = -1 + np.log(3) * (df["grupo"] == "B")
+    return df.assign(y=rng.binomial(1, 1 / (1 + np.exp(-logit))))
+
+
+def test_logistica_recupera_odds_ratio_simulado(logistic_data: pd.DataFrame) -> None:
+    table = odds_ratios(fit_logistic(logistic_data, "y ~ C(grupo) + C(cor)")).set_index("termo")
+    assert list(table.index) == ["grupo = B", "cor = y"]
+    assert table.loc["grupo = B", "ic_inf"] < 3 < table.loc["grupo = B", "ic_sup"]
+    assert table.loc["cor = y", "ic_inf"] < 1 < table.loc["cor = y", "ic_sup"]
+
+
+def test_nome_legivel_de_referencia_e_interacao(logistic_data: pd.DataFrame) -> None:
+    model = fit_logistic(logistic_data, 'y ~ C(grupo, Treatment("B")) * C(cor)')
+    assert list(odds_ratios(model)["termo"]) == ["grupo = A", "cor = y", "grupo = A × cor = y"]
+
+
+def test_razao_de_verossimilhanca_sem_interacao_real(logistic_data: pd.DataFrame) -> None:
+    full = fit_logistic(logistic_data, "y ~ C(grupo) * C(cor)")
+    reduced = fit_logistic(logistic_data, "y ~ C(grupo) + C(cor)")
+    assert likelihood_ratio_test(full, reduced) > 0.05

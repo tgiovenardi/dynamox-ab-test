@@ -152,3 +152,11 @@ def test_base_real_taxa_por_sessao() -> None:
 def test_base_real_conclusao_da_q4_vale_nas_tres_unidades() -> None:
     q4 = ABTestAnalyzer(prepare(load_raw()).sessions).q4()
     assert all(r.significativo and r.diferenca > 0 for r in q4)
+
+
+@pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="xlsx ausente em data/raw/")
+def test_base_real_logistica_efeito_do_grupo_ajustado() -> None:
+    result = ABTestAnalyzer(prepare(load_raw()).sessions).logistic()
+    group = _by_key(result.odds_ratios, "termo")[(f"{cfg.GROUP} = {L0}",)]
+    assert group.ic_inf > 1
+    assert 0 <= result.p_interacao_grupo_device <= 1

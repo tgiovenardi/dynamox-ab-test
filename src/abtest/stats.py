@@ -1,13 +1,17 @@
 """Funções estatísticas usadas pelo `ABTestAnalyzer`.
 
-Cada função recebe números ou arrays e devolve números, sem depender do formato da base.
-Os testes são bilaterais e usam `config.ALPHA` por padrão.
+Os testes recebem números ou arrays e devolvem números, sem depender do formato da base; a
+regressão logística recebe a base e uma fórmula. Os testes são bilaterais e usam
+`config.ALPHA` por padrão.
 """
 
 import math
+import re
 from collections.abc import Sequence
 
 import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
 from scipy import stats as sps
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.power import NormalIndPower
@@ -124,3 +128,48 @@ def holm_adjust(p_values: Sequence[float]) -> list[float]:
     m − 1, e assim por diante, mantendo a ordem.
     """
     return [float(p) for p in multipletests(p_values, method="holm")[1]]
+
+
+def fit_logistic(df: pd.DataFrame, formula: str):
+    """Ajusta uma regressão logística (máxima verossimilhança) com uma fórmula estilo R."""
+    return smf.logit(formula, df).fit(disp=0)
+
+
+def odds_ratios(model, alpha: float = cfg.ALPHA) -> pd.DataFrame:
+    """Odds ratios, IC e p-valores de cada termo do modelo, sem o intercepto.
+
+    O odds ratio é `exp(coeficiente)`: quantas vezes as chances de conversão (p / (1 − p)) se
+    multiplicam em relação à categoria de referência, com as demais variáveis fixas.
+    """
+    ci = np.exp(model.conf_int(alpha=alpha))
+    table = pd.DataFrame(
+        {
+            "termo": [_readable_term(name) for name in model.params.index],
+            "odds_ratio": np.exp(model.params).to_numpy(),
+            "ic_inf": ci[0].to_numpy(),
+            "ic_sup": ci[1].to_numpy(),
+            "p_valor": model.pvalues.to_numpy(),
+        }
+    )
+    return table[model.params.index != "Intercept"].reset_index(drop=True)
+
+
+def likelihood_ratio_test(full, reduced) -> float:
+    """P-valor do teste da razão de verossimilhança entre dois modelos aninhados.
+
+    Testa se os termos a mais no modelo completo (por exemplo, uma interação) melhoram o
+    ajuste além do esperado ao acaso.
+    """
+    statistic = 2 * (full.llf - reduced.llf)
+    return float(sps.chi2.sf(statistic, full.df_model - reduced.df_model))
+
+
+def _readable_term(name: str) -> str:
+    """Converte o nome do termo gerado pela fórmula em `variavel = categoria`.
+
+    Ex.: `C(device)[T.Tablet]` vira `device = Tablet`; interações são unidas por ` × `.
+    """
+    parts = [
+        re.sub(r"C\((\w+)(?:, [^)]*\))?\)\[T\.(.+)\]", r"\1 = \2", part) for part in name.split(":")
+    ]
+    return " × ".join(parts)

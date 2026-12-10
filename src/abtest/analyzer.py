@@ -13,9 +13,12 @@ from abtest import config as cfg
 from abtest.preparation import to_user_level
 from abtest.stats import (
     bootstrap_mean_diff,
+    fit_logistic,
     holm_adjust,
+    likelihood_ratio_test,
     mann_whitney,
     minimum_detectable_effect,
+    odds_ratios,
     srm_test,
     two_proportion_test,
     wilson_interval,
@@ -152,6 +155,32 @@ class SegmentTest:
     significativo: bool
     proporcao_nivel_0: float
     p_srm: float
+
+
+@dataclass(frozen=True)
+class OddsRatio:
+    """Q5: odds ratio de um termo da regressão logística, com IC e p-valor."""
+
+    termo: str
+    odds_ratio: float
+    ic_inf: float
+    ic_sup: float
+    p_valor: float
+
+
+@dataclass(frozen=True)
+class LogisticResult:
+    """Q5: regressão logística da conversão por sessão.
+
+    Attributes:
+        odds_ratios: termos do modelo sem interação (grupo + device + país + período), com o
+            Nível 1 como referência do grupo.
+        p_interacao_grupo_device: teste da razão de verossimilhança da interação grupo × device;
+            p alto indica que o efeito do menu é o mesmo nos três devices.
+    """
+
+    odds_ratios: tuple[OddsRatio, ...]
+    p_interacao_grupo_device: float
 
 
 def results_to_frame(results: tuple) -> pd.DataFrame:
@@ -304,6 +333,25 @@ class ABTestAnalyzer:
             for (dimension, segment, n0, c0, n1, c1, low, high, p_value, p_srm), p_adj in zip(
                 raw, adjusted, strict=True
             )
+        )
+
+    def logistic(self) -> LogisticResult:
+        """Efeito do grupo controlando device, país e período, e heterogeneidade por device.
+
+        Com aleatorização, o efeito ajustado deve ficar próximo do bruto; se mudasse muito, a
+        composição dos grupos estaria confundindo a comparação.
+        """
+        group = f'C({cfg.GROUP}, Treatment("{cfg.LEVEL_1}"))'
+        covariates = f"C({cfg.COUNTRY}) + C({cfg.PERIOD})"
+        additive = fit_logistic(
+            self.sessions, f"{cfg.CONVERTED} ~ {group} + C({cfg.DEVICE}) + {covariates}"
+        )
+        interaction = fit_logistic(
+            self.sessions, f"{cfg.CONVERTED} ~ {group} * C({cfg.DEVICE}) + {covariates}"
+        )
+        return LogisticResult(
+            odds_ratios=tuple(OddsRatio(**row) for row in odds_ratios(additive).to_dict("records")),
+            p_interacao_grupo_device=likelihood_ratio_test(interaction, additive),
         )
 
     def q4(self) -> tuple[ProportionTestResult, ...]:
