@@ -9,7 +9,9 @@ from abtest.loader import load_raw
 from abtest.preparation import (
     add_duration_profile,
     add_period,
+    attribute_change_rate,
     flag_contaminated,
+    id_consistency,
     prepare,
     remove_exact_duplicates,
     resolve_near_duplicates,
@@ -109,6 +111,27 @@ def test_usuario_primeira_exposicao_fica_no_primeiro_grupo(sessions: pd.DataFram
 def test_usuario_estrategia_invalida(sessions: pd.DataFrame) -> None:
     with pytest.raises(ValueError, match="estratégia desconhecida"):
         to_user_level(prepare(sessions).sessions, "outra")  # type: ignore[arg-type]
+
+
+def test_taxa_de_mudanca_de_atributo(make_sessions) -> None:
+    df = make_sessions(
+        [
+            (1, "08:00", L0, 0, 0.0),
+            (1, "09:00", L1, 0, 0.0),  # usuário 1 muda de grupo
+            (2, "10:00", L0, 0, 0.0),
+            (2, "11:00", L0, 0, 0.0),
+            (3, "12:00", L1, 0, 0.0),  # sessão única: fora do cálculo
+        ]
+    )
+    assert attribute_change_rate(df, cfg.GROUP) == pytest.approx(0.5)
+
+
+def test_id_consistente_fica_abaixo_do_acaso(make_sessions) -> None:
+    rows = [(u, f"{h:02d}:00", L0 if u % 2 else L1, 0, 0.0) for u in range(20) for h in (8, 9)]
+    result = id_consistency(make_sessions(rows), columns=(cfg.GROUP,), n_permutations=50)
+    row = result.iloc[0]
+    assert row["observado"] == 0
+    assert row["observado"] < row["acaso_p2_5"]
 
 
 @pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="xlsx ausente em data/raw/")

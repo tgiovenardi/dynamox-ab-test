@@ -15,6 +15,7 @@ Decisões:
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 
 from abtest import config as cfg
@@ -144,3 +145,51 @@ def to_user_level(sessions: pd.DataFrame, strategy: UserStrategy) -> pd.DataFram
     return kept.groupby([cfg.USER_ID, cfg.GROUP], as_index=False).agg(
         **{cfg.CONVERTED: (cfg.CONVERTED, "max"), "n_sessoes": (cfg.CONVERTED, "size")}
     )
+
+
+# --- Diagnóstico do user_id ---------------------------------------------------------------
+
+
+def attribute_change_rate(sessions: pd.DataFrame, column: str) -> float:
+    """Fração dos `user_id` com 2+ sessões que aparecem com mais de um valor em `column`."""
+    n_sessions = sessions.groupby(cfg.USER_ID)[cfg.USER_ID].transform("size")
+    repeated = sessions[n_sessions > 1]
+    return float(repeated.groupby(cfg.USER_ID)[column].nunique().gt(1).mean())
+
+
+def id_consistency(
+    sessions: pd.DataFrame,
+    columns: tuple[str, ...] = (cfg.COUNTRY, cfg.DEVICE, cfg.GROUP),
+    n_permutations: int = 500,
+    seed: int = cfg.RANDOM_SEED,
+) -> pd.DataFrame:
+    """Compara a mudança de atributos entre sessões do mesmo `user_id` com o acaso.
+
+    Se o id identificasse uma pessoa, país e device quase nunca mudariam entre as sessões
+    dela, e o grupo do teste não mudaria. A referência "ao acaso" embaralha cada coluna
+    entre as sessões (teste de permutação): se o observado cai dentro dessa faixa, o id
+    se comporta como um rótulo sorteado, e não como uma pessoa.
+
+    Returns:
+        Uma linha por atributo: taxa observada, média e faixa de 95% sob permutação.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for column in columns:
+        values = sessions[column].to_numpy()
+        permuted = np.array(
+            [
+                attribute_change_rate(sessions.assign(**{column: rng.permutation(values)}), column)
+                for _ in range(n_permutations)
+            ]
+        )
+        rows.append(
+            {
+                "atributo": column,
+                "observado": attribute_change_rate(sessions, column),
+                "acaso_media": permuted.mean(),
+                "acaso_p2_5": np.percentile(permuted, 2.5),
+                "acaso_p97_5": np.percentile(permuted, 97.5),
+            }
+        )
+    return pd.DataFrame(rows)
