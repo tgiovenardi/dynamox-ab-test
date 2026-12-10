@@ -7,7 +7,7 @@ regressão logística recebe a base e uma fórmula. Os testes são bilaterais e 
 
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import pandas as pd
@@ -128,6 +128,35 @@ def holm_adjust(p_values: Sequence[float]) -> list[float]:
     m − 1, e assim por diante, mantendo a ordem.
     """
     return [float(p) for p in multipletests(p_values, method="holm")[1]]
+
+
+def bootstrap_diff(
+    a: np.ndarray,
+    b: np.ndarray,
+    statistic: Callable[[np.ndarray], float],
+    alpha: float = cfg.ALPHA,
+    n_resamples: int = cfg.N_BOOTSTRAP,
+    seed: int = cfg.RANDOM_SEED,
+) -> tuple[float, float, float]:
+    """Diferença `statistic(a) - statistic(b)` com IC percentil por bootstrap.
+
+    Versão geral de `bootstrap_mean_diff` para estatísticas que dependem de mais de uma coluna:
+    cada linha de `a` e `b` é uma observação, reamostrada inteira com reposição. Reamostragens
+    em que a estatística não é definida (NaN) ficam fora do IC.
+
+    Returns:
+        Diferença observada, limite inferior e limite superior do IC.
+    """
+    rng = np.random.default_rng(seed)
+    diffs = np.array(
+        [
+            statistic(a[rng.integers(0, len(a), len(a))])
+            - statistic(b[rng.integers(0, len(b), len(b))])
+            for _ in range(n_resamples)
+        ]
+    )
+    low, high = np.nanquantile(diffs, [alpha / 2, 1 - alpha / 2])
+    return float(statistic(a) - statistic(b)), float(low), float(high)
 
 
 def fit_logistic(df: pd.DataFrame, formula: str):

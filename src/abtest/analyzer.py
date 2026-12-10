@@ -7,11 +7,13 @@ deles vire diretamente uma tabela (`results_to_frame`) para o notebook e para o 
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 
 from abtest import config as cfg
 from abtest.preparation import to_user_level
 from abtest.stats import (
+    bootstrap_diff,
     bootstrap_mean_diff,
     fit_logistic,
     holm_adjust,
@@ -225,6 +227,45 @@ class TimeResult:
     periodos: tuple[SegmentTest, ...]
 
 
+@dataclass(frozen=True)
+class GroupEngagement:
+    """Q5: engajamento esperado de um grupo, em segundos na página por sessão."""
+
+    grupo: str
+    taxa_conversao: float
+    duracao_media: float
+    engajamento_esperado: float
+
+
+@dataclass(frozen=True)
+class EngagementResult:
+    """Q5: engajamento esperado por grupo e diferença Nível 0 − Nível 1 (IC por bootstrap).
+
+    O engajamento esperado é taxa de conversão × duração média entre convertidos: junta
+    "quantos chegam" e "quanto ficam" num único número de valor por sessão exposta.
+    """
+
+    por_grupo: tuple[GroupEngagement, ...]
+    diferenca: float
+    ic_inf: float
+    ic_sup: float
+
+
+@dataclass(frozen=True)
+class SegmentsResult:
+    """Q5: insights para otimizar a navegação.
+
+    Attributes:
+        segmentos: diferença por device e país, com Holm e SRM por segmento.
+        logistica: efeito do grupo ajustado por covariáveis e teste de interação com device.
+        engajamento: engajamento esperado por grupo.
+    """
+
+    segmentos: tuple[SegmentTest, ...]
+    logistica: LogisticResult
+    engajamento: EngagementResult
+
+
 def results_to_frame(results: tuple) -> pd.DataFrame:
     """Converte uma tupla de resultados (dataclasses) numa tabela, uma linha por registro."""
     return pd.DataFrame([asdict(r) for r in results])
@@ -399,6 +440,37 @@ class ABTestAnalyzer:
             p_interacao_grupo_device=likelihood_ratio_test(interaction, additive),
         )
 
+    def engagement(self) -> EngagementResult:
+        """Engajamento esperado (s por sessão) por grupo e diferença com IC por bootstrap.
+
+        Sessões convertidas sem duração contam na taxa, mas não na duração média.
+        """
+        arrays = {
+            group: df[[cfg.CONVERTED, cfg.SESSION_DURATION]].to_numpy(dtype=float)
+            for group, df in self.sessions.groupby(cfg.GROUP)
+        }
+        por_grupo = tuple(
+            GroupEngagement(
+                grupo=group,
+                taxa_conversao=float(arrays[group][:, 0].mean()),
+                duracao_media=_mean_converted_duration(arrays[group]),
+                engajamento_esperado=_expected_engagement(arrays[group]),
+            )
+            for group in cfg.GROUPS
+        )
+        diff, low, high = bootstrap_diff(
+            arrays[cfg.LEVEL_0], arrays[cfg.LEVEL_1], _expected_engagement
+        )
+        return EngagementResult(por_grupo=por_grupo, diferenca=diff, ic_inf=low, ic_sup=high)
+
+    def q5(self) -> SegmentsResult:
+        """Insights para a navegação: segmentos, modelo ajustado e engajamento esperado."""
+        return SegmentsResult(
+            segmentos=self.segments(),
+            logistica=self.logistic(),
+            engajamento=self.engagement(),
+        )
+
     def q6(self) -> TimeResult:
         """Conversão ao longo do dia: por hora, por período e acumulada, por grupo.
 
@@ -467,6 +539,21 @@ def _time_rate(df: pd.DataFrame, grain: TimeGrain, faixa, group: str) -> TimeRat
         ic_inf=low,
         ic_sup=high,
     )
+
+
+def _mean_converted_duration(rows: np.ndarray) -> float:
+    """Duração média das sessões convertidas com duração; colunas: (converted, duração).
+
+    Devolve NaN se não houver nenhuma duração registrada entre os convertidos.
+    """
+    durations = rows[rows[:, 0] == 1, 1]
+    durations = durations[~np.isnan(durations)]
+    return float(durations.mean()) if len(durations) else float("nan")
+
+
+def _expected_engagement(rows: np.ndarray) -> float:
+    """Taxa de conversão × duração média entre convertidos; colunas: (converted, duração)."""
+    return float(rows[:, 0].mean()) * _mean_converted_duration(rows)
 
 
 def _group_counts(df: pd.DataFrame) -> tuple[int, int, int, int]:

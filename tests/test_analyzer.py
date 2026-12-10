@@ -125,6 +125,14 @@ def test_segmentos_por_device_com_holm(make_sessions) -> None:
         assert segment.p_ajustado >= segment.p_valor
 
 
+def test_engajamento_esperado(analyzer: ABTestAnalyzer) -> None:
+    result = analyzer.engagement()
+    groups = _by_key(result.por_grupo, "grupo")
+    assert groups[(L0,)].engajamento_esperado == pytest.approx(3 / 5 * 15.0)
+    assert groups[(L1,)].engajamento_esperado == pytest.approx(1 / 3 * 6.0)
+    assert result.diferenca == pytest.approx(9.0 - 2.0)
+
+
 def test_q6_taxas_por_hora_e_periodo(analyzer: ABTestAnalyzer) -> None:
     q6 = analyzer.q6()
     rates = _by_key(q6.taxas, "granularidade", "faixa", "grupo")
@@ -183,3 +191,10 @@ def test_base_real_logistica_efeito_do_grupo_ajustado() -> None:
     group = _by_key(result.odds_ratios, "termo")[(f"{cfg.GROUP} = {L0}",)]
     assert group.ic_inf > 1
     assert 0 <= result.p_interacao_grupo_device <= 1
+
+
+@pytest.mark.skipif(not cfg.RAW_DATA_PATH.exists(), reason="xlsx ausente em data/raw/")
+def test_base_real_q5_reune_segmentos_modelo_e_engajamento() -> None:
+    q5 = ABTestAnalyzer(prepare(load_raw()).sessions).q5()
+    assert len(q5.segmentos) == len(cfg.DEVICES) + len(cfg.COUNTRIES)
+    assert q5.engajamento.ic_inf > 0

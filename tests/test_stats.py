@@ -8,6 +8,7 @@ from statsmodels.stats.power import NormalIndPower
 from statsmodels.stats.proportion import proportion_effectsize, proportions_ztest
 
 from abtest.stats import (
+    bootstrap_diff,
     bootstrap_mean_diff,
     fit_logistic,
     holm_adjust,
@@ -127,3 +128,12 @@ def test_razao_de_verossimilhanca_sem_interacao_real(logistic_data: pd.DataFrame
     full = fit_logistic(logistic_data, "y ~ C(grupo) * C(cor)")
     reduced = fit_logistic(logistic_data, "y ~ C(grupo) + C(cor)")
     assert likelihood_ratio_test(full, reduced) > 0.05
+
+
+def test_bootstrap_diff_geral_equivale_ao_de_medias() -> None:
+    rng = np.random.default_rng(0)
+    a, b = rng.normal(20, 5, (300, 1)), rng.normal(12, 5, (300, 1))
+    diff, low, high = bootstrap_diff(a, b, lambda rows: rows[:, 0].mean(), n_resamples=2000)
+    ref_diff, ref_low, ref_high = bootstrap_mean_diff(a[:, 0], b[:, 0], n_resamples=2000)
+    assert diff == pytest.approx(ref_diff)
+    assert (low, high) == pytest.approx((ref_low, ref_high), abs=0.3)
