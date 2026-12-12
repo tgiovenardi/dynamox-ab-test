@@ -92,7 +92,11 @@ def prepare(raw: pd.DataFrame) -> PreparedData:
     resolved = resolve_near_duplicates(deduplicated)
     sessions = resolved.pipe(flag_contaminated).pipe(add_period).pipe(add_duration_profile)
 
-    contaminated_users = sessions.loc[sessions[cfg.CONTAMINATED], cfg.USER_ID].nunique()
+    contaminated_rows = sessions[sessions[cfg.CONTAMINATED]]
+    contaminated_users = contaminated_rows[cfg.USER_ID].nunique()
+    null_durations = int(resolved[cfg.SESSION_DURATION].isna().sum())
+    null_durations_raw = int(raw[cfg.SESSION_DURATION].isna().sum())
+    null_durations_after_exact = int(deduplicated[cfg.SESSION_DURATION].isna().sum())
     quality = pd.DataFrame(
         [
             ("base bruta", len(raw), len(raw), "arquivo original"),
@@ -107,17 +111,29 @@ def prepare(raw: pd.DataFrame) -> PreparedData:
                 "duração nula",
                 len(resolved),
                 len(resolved),
-                f"{resolved[cfg.SESSION_DURATION].isna().sum()} sessões fora da métrica de tempo",
+                f"{null_durations} sessões sem duração, fora da métrica de tempo: "
+                f"{null_durations_after_exact} nulas na base original (de {null_durations_raw}, "
+                "as demais estavam em duplicatas exatas) e "
+                f"{null_durations - null_durations_after_exact} de quase-duplicatas",
             ),
             (
                 "user_id nos dois grupos",
                 len(resolved),
                 len(resolved),
-                f"{contaminated_users} user_ids marcados (afeta só a visão por usuário)",
+                f"{contaminated_users} ids ({len(contaminated_rows)} sessões) marcados; removidos "
+                "só na visão por usuário",
             ),
         ],
         columns=["etapa", "linhas_antes", "linhas_depois", "observacao"],
     )
+    reasons = {
+        "base bruta": "ponto de partida, sem remoção",
+        "duplicatas exatas": "linhas repetidas em todas as colunas",
+        "quase-duplicatas": "mesma sessão registrada duas vezes",
+        "duração nula": "mantidas; ficam fora só da métrica de tempo",
+        "user_id nos dois grupos": "mantidas; o grupo é atribuído por sessão",
+    }
+    quality = quality.assign(motivo=quality["etapa"].map(reasons))
     return PreparedData(sessions=sessions, quality=quality)
 
 

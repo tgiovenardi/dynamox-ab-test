@@ -90,7 +90,12 @@ def test_q3_taxa_por_sessao_e_por_usuario(analyzer: ABTestAnalyzer) -> None:
 
 def test_q4_diferenca_lift_e_sensibilidade(analyzer: ABTestAnalyzer) -> None:
     q4 = _by_key(analyzer.q4(), "unidade")
-    assert set(q4) == {("sessao",), ("usuario_excluir",), ("usuario_primeira_exposicao",)}
+    assert set(q4) == {
+        ("sessao",),
+        ("sessao_sem_contaminados",),
+        ("usuario_excluir",),
+        ("usuario_primeira_exposicao",),
+    }
     session = q4[("sessao",)]
     assert session.diferenca == pytest.approx(3 / 5 - 1 / 3)
     assert session.lift_relativo == pytest.approx((3 / 5 - 1 / 3) / (1 / 3))
@@ -158,7 +163,7 @@ def test_q6_periodo_sem_um_dos_grupos_fica_fora_do_teste(analyzer: ABTestAnalyze
 
 def test_resultados_viram_tabela_com_nomes_sem_acento(analyzer: ABTestAnalyzer) -> None:
     table = results_to_frame(analyzer.q3())
-    assert len(table) == 6
+    assert len(table) == 8
     assert all(col.isascii() for col in table.columns)
 
 

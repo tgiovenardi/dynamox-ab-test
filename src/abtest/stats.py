@@ -72,6 +72,25 @@ def two_proportion_test(
     return float(z), float(p_value), float(low), float(high)
 
 
+def cluster_check(
+    outcome: np.ndarray, group_a: np.ndarray, clusters: np.ndarray
+) -> tuple[float, float, float]:
+    """Erro-padrão da diferença de proporções sem agrupar e agrupado por usuário.
+
+    O agrupado é o erro robusto por cluster da regressão linear `conversão ~ grupo`, cujo
+    coeficiente é a própria diferença de taxas; considera que sessões de um mesmo usuário
+    podem ser correlacionadas, inclusive entre grupos.
+
+    Returns:
+        Erro-padrão sem agrupar, erro-padrão agrupado e p-valor com o erro agrupado.
+    """
+    a, b = outcome[group_a], outcome[~group_a]
+    naive = math.sqrt(a.mean() * (1 - a.mean()) / len(a) + b.mean() * (1 - b.mean()) / len(b))
+    frame = pd.DataFrame({"y": outcome.astype(float), "a": group_a.astype(float)})
+    model = smf.ols("y ~ a", frame).fit(cov_type="cluster", cov_kwds={"groups": clusters})
+    return float(naive), float(model.bse["a"]), float(model.pvalues["a"])
+
+
 def minimum_detectable_effect(
     p_base: float,
     n_base: int,

@@ -15,6 +15,7 @@ from abtest.preparation import to_user_level
 from abtest.stats import (
     bootstrap_diff,
     bootstrap_mean_diff,
+    cluster_check,
     fit_logistic,
     holm_adjust,
     likelihood_ratio_test,
@@ -27,13 +28,18 @@ from abtest.stats import (
 )
 
 UserView = Literal["todos", "excluir", "primeira_exposicao"]
-Unit = Literal["sessao", "usuario_excluir", "usuario_primeira_exposicao"]
+Unit = Literal["sessao", "sessao_sem_contaminados", "usuario_excluir", "usuario_primeira_exposicao"]
 TimeGrain = Literal["hora", "periodo"]
 
 
 @dataclass(frozen=True)
 class SRMResult:
-    """Teste de *sample ratio mismatch* na alocação de sessões entre os grupos."""
+    """Teste de *sample ratio mismatch* na alocação entre os grupos numa unidade de análise.
+
+    Attributes:
+        srm_detectado: p-valor abaixo de `config.ALPHA`.
+        alerta: p-valor abaixo de `config.SRM_ALPHA`.
+    """
 
     n_nivel_0: int
     n_nivel_1: int
@@ -42,6 +48,9 @@ class SRMResult:
     qui2: float
     p_valor: float
     srm_detectado: bool
+    n_esperado_nivel_0: float
+    n_esperado_nivel_1: float
+    alerta: bool
 
 
 @dataclass(frozen=True)
@@ -71,6 +80,8 @@ class DurationSummary:
     media: float
     mediana: float
     desvio_padrao: float
+    p25: float
+    p75: float
 
 
 @dataclass(frozen=True)
@@ -79,6 +90,7 @@ class DurationResult:
 
     Attributes:
         diferenca_media: média do Nível 0 menos média do Nível 1 (s), com IC por bootstrap.
+        diferenca_mediana: mediana do Nível 0 menos a do Nível 1 (s), com IC por bootstrap.
         p_mann_whitney: p-valor bilateral do Mann-Whitney U (compara as distribuições sem
             supor normalidade; a duração é multimodal).
     """
@@ -88,6 +100,9 @@ class DurationResult:
     ic_inf: float
     ic_sup: float
     p_mann_whitney: float
+    diferenca_mediana: float
+    ic_mediana_inf: float
+    ic_mediana_sup: float
 
 
 @dataclass(frozen=True)
@@ -180,10 +195,14 @@ class LogisticResult:
             Nível 1 como referência do grupo.
         p_interacao_grupo_device: teste da razão de verossimilhança da interação grupo × device;
             p alto indica que o efeito do menu é o mesmo nos três devices.
+        p_interacao_grupo_pais: o mesmo teste para a interação grupo × país.
+        p_interacao_grupo_periodo: o mesmo teste para a interação grupo × período do dia.
     """
 
     odds_ratios: tuple[OddsRatio, ...]
     p_interacao_grupo_device: float
+    p_interacao_grupo_pais: float
+    p_interacao_grupo_periodo: float
 
 
 @dataclass(frozen=True)
@@ -212,6 +231,26 @@ class CumulativeRate:
 
 
 @dataclass(frozen=True)
+class CumulativeDifference:
+    """Q6: diferença Nível 0 − Nível 1 acumulada até o fim de uma hora, com IC de Newcombe."""
+
+    hora: int
+    diferenca: float
+    ic_inf: float
+    ic_sup: float
+
+
+@dataclass(frozen=True)
+class ClusterCheck:
+    """Erro-padrão da diferença de taxas sem agrupar e agrupado por `user_id`."""
+
+    unidade: Unit
+    erro_padrao: float
+    erro_padrao_agrupado: float
+    p_valor_agrupado: float
+
+
+@dataclass(frozen=True)
 class TimeResult:
     """Q6: comportamento ao longo do dia.
 
@@ -225,6 +264,7 @@ class TimeResult:
     taxas: tuple[TimeRate, ...]
     acumulada: tuple[CumulativeRate, ...]
     periodos: tuple[SegmentTest, ...]
+    diferenca_acumulada: tuple[CumulativeDifference, ...]
 
 
 @dataclass(frozen=True)
@@ -286,16 +326,18 @@ class ABTestAnalyzer:
         }
         self._conversion_bases: dict[Unit, pd.DataFrame] = {
             "sessao": sessions,
+            "sessao_sem_contaminados": sessions[~sessions[cfg.CONTAMINATED]],
             "usuario_excluir": self.users["excluir"],
             "usuario_primeira_exposicao": self.users["primeira_exposicao"],
         }
 
-    def srm(self) -> SRMResult:
-        """Confere se a divisão de sessões entre os grupos segue `config.EXPECTED_SPLIT`.
+    def srm(self, unit: Unit = "sessao") -> SRMResult:
+        """Confere se a divisão entre os grupos segue `config.EXPECTED_SPLIT`.
 
-        A sessão é a unidade em que o grupo é atribuído, por isso o teste é feito nela.
+        A sessão é a unidade em que o grupo é atribuído; as demais unidades mostram se a
+        divisão muda com o tratamento dado aos `user_id` repetidos.
         """
-        counts = self.sessions[cfg.GROUP].value_counts()
+        counts = self._conversion_bases[unit][cfg.GROUP].value_counts()
         n0, n1 = int(counts.get(cfg.LEVEL_0, 0)), int(counts.get(cfg.LEVEL_1, 0))
         chi2, p_value = srm_test([n0, n1])
         return SRMResult(
@@ -306,7 +348,23 @@ class ABTestAnalyzer:
             qui2=chi2,
             p_valor=p_value,
             srm_detectado=p_value < cfg.ALPHA,
+            n_esperado_nivel_0=(n0 + n1) * cfg.EXPECTED_SPLIT[0],
+            n_esperado_nivel_1=(n0 + n1) * cfg.EXPECTED_SPLIT[1],
+            alerta=p_value < cfg.SRM_ALPHA,
         )
+
+    def cluster_checks(self) -> tuple[ClusterCheck, ...]:
+        """Confere, nas unidades por sessão, se a correlação por usuário muda o erro-padrão."""
+        checks = []
+        for unit in ("sessao", "sessao_sem_contaminados"):
+            base = self._conversion_bases[unit]
+            naive, grouped, p_value = cluster_check(
+                base[cfg.CONVERTED].to_numpy(dtype=float),
+                (base[cfg.GROUP] == cfg.LEVEL_0).to_numpy(),
+                base[cfg.USER_ID].to_numpy(),
+            )
+            checks.append(ClusterCheck(unit, naive, grouped, p_value))
+        return tuple(checks)
 
     def q1(self) -> tuple[UserAccess, ...]:
         """Usuários únicos que acessaram a página, por grupo, nas três regras de contagem.
@@ -356,17 +414,25 @@ class ABTestAnalyzer:
                 media=float(duration.mean()),
                 mediana=float(duration.median()),
                 desvio_padrao=float(duration.std()),
+                p25=float(duration.quantile(0.25)),
+                p75=float(duration.quantile(0.75)),
             )
             for group, duration in durations.items()
         )
         level_0, level_1 = durations[cfg.LEVEL_0], durations[cfg.LEVEL_1]
         diff, low, high = bootstrap_mean_diff(level_0, level_1)
+        median_diff, median_low, median_high = bootstrap_diff(
+            level_0.to_numpy(), level_1.to_numpy(), np.median
+        )
         return DurationResult(
             por_grupo=summaries,
             diferenca_media=diff,
             ic_inf=low,
             ic_sup=high,
             p_mann_whitney=mann_whitney(level_0, level_1),
+            diferenca_mediana=median_diff,
+            ic_mediana_inf=median_low,
+            ic_mediana_sup=median_high,
         )
 
     def q3(self) -> tuple[ConversionRate, ...]:
@@ -422,7 +488,7 @@ class ABTestAnalyzer:
         )
 
     def logistic(self) -> LogisticResult:
-        """Efeito do grupo controlando device, país e período, e heterogeneidade por device.
+        """Efeito do grupo controlando device, país e período, e heterogeneidade do efeito.
 
         Com aleatorização, o efeito ajustado deve ficar próximo do bruto; se mudasse muito, a
         composição dos grupos estaria confundindo a comparação.
@@ -432,12 +498,19 @@ class ABTestAnalyzer:
         additive = fit_logistic(
             self.sessions, f"{cfg.CONVERTED} ~ {group} + C({cfg.DEVICE}) + {covariates}"
         )
-        interaction = fit_logistic(
-            self.sessions, f"{cfg.CONVERTED} ~ {group} * C({cfg.DEVICE}) + {covariates}"
-        )
+
+        def interaction_p_value(column: str) -> float:
+            others = " + ".join(
+                f"C({name})" for name in (cfg.DEVICE, cfg.COUNTRY, cfg.PERIOD) if name != column
+            )
+            formula = f"{cfg.CONVERTED} ~ {group} * C({column}) + {others}"
+            return likelihood_ratio_test(fit_logistic(self.sessions, formula), additive)
+
         return LogisticResult(
             odds_ratios=tuple(OddsRatio(**row) for row in odds_ratios(additive).to_dict("records")),
-            p_interacao_grupo_device=likelihood_ratio_test(interaction, additive),
+            p_interacao_grupo_device=interaction_p_value(cfg.DEVICE),
+            p_interacao_grupo_pais=interaction_p_value(cfg.COUNTRY),
+            p_interacao_grupo_periodo=interaction_p_value(cfg.PERIOD),
         )
 
     def engagement(self) -> EngagementResult:
@@ -498,7 +571,19 @@ class ABTestAnalyzer:
             )
             for (group, hour), row in hourly.iterrows()
         )
-        return TimeResult(taxas=taxas, acumulada=acumulada, periodos=self.segments((cfg.PERIOD,)))
+        differences = []
+        for hour in sorted(self.sessions[cfg.HOUR_OF_DAY].unique()):
+            n0, c0, n1, c1 = _group_counts(self.sessions[self.sessions[cfg.HOUR_OF_DAY] <= hour])
+            if n0 == 0 or n1 == 0:
+                continue
+            _, _, low, high = two_proportion_test(c0, n0, c1, n1)
+            differences.append(CumulativeDifference(int(hour), c0 / n0 - c1 / n1, low, high))
+        return TimeResult(
+            taxas=taxas,
+            acumulada=acumulada,
+            periodos=self.segments((cfg.PERIOD,)),
+            diferenca_acumulada=tuple(differences),
+        )
 
     def q4(self) -> tuple[ProportionTestResult, ...]:
         """Significância da diferença de conversão, por sessão e nas duas visões por usuário.

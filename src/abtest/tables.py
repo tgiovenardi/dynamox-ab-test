@@ -60,7 +60,8 @@ RESULTADOS_TESTE = TableSpec(
         Column(
             "unidade",
             "STRING",
-            "sessao; usuario_excluir (sem user_id dos dois grupos); usuario_primeira_exposicao "
+            "sessao (principal); sessao_sem_contaminados (sem os user_id dos dois grupos); "
+            "usuario_excluir (sem user_id dos dois grupos); usuario_primeira_exposicao "
             "(grupo da primeira sessão); usuario_todos (contagem simples, user_id pode estar "
             "nos dois grupos e não há teste)",
         ),
@@ -69,7 +70,26 @@ RESULTADOS_TESTE = TableSpec(
         *_group_pair("taxa_conversao", "FLOAT64", "Taxa de conversão"),
         *_group_pair("taxa_ic_inf", "FLOAT64", "Limite inferior do IC 95% (Wilson) da taxa"),
         *_group_pair("taxa_ic_sup", "FLOAT64", "Limite superior do IC 95% (Wilson) da taxa"),
+        *_group_pair("n_esperado", "FLOAT64", "Exposições esperadas na divisão planejada"),
+        Column("divisao_grupos", "STRING", "Divisão observada entre Nível 0 e Nível 1, em %"),
+        Column("srm_qui2", "FLOAT64", "Qui-quadrado do teste de SRM da unidade"),
+        Column("srm_p_valor", "FLOAT64", "p-valor do teste de SRM da unidade"),
+        Column("srm_alerta", "BOOL", "p-valor do SRM abaixo de 0,0005"),
+        Column("observacao", "STRING", "Motivo quando a unidade não tem teste"),
+        Column("erro_padrao_diferenca", "FLOAT64", "Erro-padrão da diferença sem agrupar"),
+        Column(
+            "erro_padrao_diferenca_agrupado",
+            "FLOAT64",
+            "Erro-padrão da diferença agrupado por user_id (só nas unidades por sessão)",
+        ),
+        Column("p_valor_agrupado", "FLOAT64", "p-valor com o erro-padrão agrupado por user_id"),
         Column("diferenca", "FLOAT64", "Diferença de taxa de conversão (proporção)"),
+        Column("diferenca_pp", "FLOAT64", "Diferença de taxa de conversão em pontos percentuais"),
+        Column(
+            "razao_conversao",
+            "FLOAT64",
+            "Taxa do Nível 0 dividida pela do Nível 1 (quantas vezes o Nível 0 converte mais)",
+        ),
         Column("diferenca_ic_inf", "FLOAT64", "Limite inferior do IC 95% (Newcombe)"),
         Column("diferenca_ic_sup", "FLOAT64", "Limite superior do IC 95% (Newcombe)"),
         Column("lift_relativo", "FLOAT64", "Diferença relativa à taxa do Nível 1"),
@@ -79,6 +99,19 @@ RESULTADOS_TESTE = TableSpec(
         Column("significativo", "BOOL", "p-valor abaixo de 0,05"),
         *_group_pair("duracao_media", "FLOAT64", "Tempo médio (s) das sessões convertidas"),
         *_group_pair("duracao_mediana", "FLOAT64", "Tempo mediano (s) das sessões convertidas"),
+        *_group_pair("duracao_p25", "FLOAT64", "Percentil 25 do tempo (s) das convertidas"),
+        *_group_pair("duracao_p75", "FLOAT64", "Percentil 75 do tempo (s) das convertidas"),
+        Column("diferenca_duracao_mediana", "FLOAT64", "Diferença do tempo mediano (s)"),
+        Column(
+            "diferenca_duracao_mediana_ic_inf",
+            "FLOAT64",
+            "Limite inferior do IC 95% (bootstrap) da diferença de medianas",
+        ),
+        Column(
+            "diferenca_duracao_mediana_ic_sup",
+            "FLOAT64",
+            "Limite superior do IC 95% (bootstrap) da diferença de medianas",
+        ),
         Column("diferenca_duracao", "FLOAT64", "Diferença do tempo médio (s)"),
         Column("diferenca_duracao_ic_inf", "FLOAT64", "Limite inferior do IC 95% (bootstrap)"),
         Column("diferenca_duracao_ic_sup", "FLOAT64", "Limite superior do IC 95% (bootstrap)"),
@@ -102,6 +135,9 @@ RESULTADOS_TESTE = TableSpec(
             "FLOAT64",
             "p-valor do teste de razão de verossimilhança para o efeito variar entre devices",
         ),
+        Column("p_interacao_device", "FLOAT64", "p-valor da interação grupo × device"),
+        Column("p_interacao_pais", "FLOAT64", "p-valor da interação grupo × país"),
+        Column("p_interacao_periodo", "FLOAT64", "p-valor da interação grupo × período do dia"),
         Column("proporcao_esperada_nivel_0", "FLOAT64", "Fração esperada das sessões no Nível 0"),
         Column("proporcao_observada_nivel_0", "FLOAT64", "Fração observada das sessões no Nível 0"),
         Column("p_srm", "FLOAT64", "p-valor do qui-quadrado de SRM (divisão entre os grupos)"),
@@ -130,6 +166,22 @@ SERIE_TEMPORAL = TableSpec(
         Column("taxa_conversao", "FLOAT64", "Taxa de conversão"),
         Column("ic_inf", "FLOAT64", "Limite inferior do IC 95% (Wilson); nulo na acumulada"),
         Column("ic_sup", "FLOAT64", "Limite superior do IC 95% (Wilson); nulo na acumulada"),
+        Column("rotulo", "STRING", "Hora, ou período com o intervalo de horas"),
+        Column(
+            "diferenca_acumulada_pp",
+            "FLOAT64",
+            "Diferença Nível 0 − Nível 1 acumulada até a hora (p.p.); só na acumulada",
+        ),
+        Column(
+            "diferenca_acumulada_ic_inferior_pp",
+            "FLOAT64",
+            "Limite inferior do IC 95% (Newcombe) da diferença acumulada (p.p.)",
+        ),
+        Column(
+            "diferenca_acumulada_ic_superior_pp",
+            "FLOAT64",
+            "Limite superior do IC 95% (Newcombe) da diferença acumulada (p.p.)",
+        ),
     ),
 )
 
@@ -146,18 +198,32 @@ SEGMENTOS = TableSpec(
             "STRING",
             "Família da correção de Holm: devices e países juntos; períodos do dia à parte",
         ),
-        Column("dimensao", "STRING", "device, país ou período do dia"),
+        Column("dimensao", "STRING", "Dispositivo, País ou Período do dia"),
         Column("ordem", "INT64", "Posição do segmento dentro da dimensão"),
         Column("segmento", "STRING", "Valor do segmento"),
+        Column("segmento_rotulo", "STRING", "Segmento para exibição; períodos com as horas"),
         *_group_pair("n", "INT64", "Sessões"),
         *_group_pair("conversoes", "INT64", "Sessões convertidas"),
         *_group_pair("taxa_conversao", "FLOAT64", "Taxa de conversão"),
         Column("diferenca", "FLOAT64", "Diferença de taxa de conversão (proporção)"),
+        Column("diferenca_pp", "FLOAT64", "Diferença de taxa de conversão em pontos percentuais"),
         Column("ic_inf", "FLOAT64", "Limite inferior do IC 95% (Newcombe) da diferença"),
         Column("ic_sup", "FLOAT64", "Limite superior do IC 95% (Newcombe) da diferença"),
+        Column("ic_inferior_pp", "FLOAT64", "Limite inferior do IC 95% (Newcombe), em p.p."),
+        Column("ic_superior_pp", "FLOAT64", "Limite superior do IC 95% (Newcombe), em p.p."),
         Column("p_valor", "FLOAT64", "p-valor do z-test de duas proporções"),
         Column("p_ajustado", "FLOAT64", "p-valor ajustado por Holm dentro da família"),
+        Column(
+            "p_valor_ajustado_texto",
+            "STRING",
+            'p-valor ajustado para exibição: "< 0,001" quando menor, senão três casas decimais',
+        ),
         Column("significativo", "BOOL", "p-valor ajustado abaixo de 0,05"),
+        Column(
+            "n_baixo",
+            "BOOL",
+            "Menos de 10 conversões no Nível 1 no segmento: diferença pouco precisa",
+        ),
         Column("proporcao_nivel_0", "FLOAT64", "Fração das sessões do segmento no Nível 0"),
         Column("p_srm", "FLOAT64", "p-valor do qui-quadrado de SRM no segmento"),
     ),
@@ -166,7 +232,11 @@ SEGMENTOS = TableSpec(
 QUALIDADE_DADOS = TableSpec(
     name="qualidade_dados",
     alias="ds3",
-    description="Linhas antes e depois de cada passo da limpeza da base bruta.",
+    description=(
+        "Linhas antes e depois de cada passo da limpeza da base bruta. O passo de contaminação "
+        "não remove linhas da base por sessão: marca os user_id presentes nos dois grupos, que "
+        "só saem na visão por usuário."
+    ),
     columns=(
         Column("ordem", "INT64", "Ordem do passo na limpeza"),
         Column("etapa", "STRING", "Passo da limpeza"),
@@ -174,6 +244,7 @@ QUALIDADE_DADOS = TableSpec(
         Column("linhas_depois", "INT64", "Linhas depois do passo"),
         Column("linhas_removidas", "INT64", "Linhas removidas pelo passo"),
         Column("observacao", "STRING", "O que o passo faz"),
+        Column("motivo", "STRING", "Por que o passo remove ou mantém as linhas"),
     ),
 )
 

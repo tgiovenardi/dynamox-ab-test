@@ -87,6 +87,7 @@ def test_resultados_por_sessao_batem_com_a_analise(tables):
     session = results.loc["sessao"]
     assert list(results.index) == [
         "sessao",
+        "sessao_sem_contaminados",
         "usuario_excluir",
         "usuario_primeira_exposicao",
         "usuario_todos",
@@ -110,6 +111,29 @@ def test_segmentos_mantem_as_duas_familias_de_holm(tables):
 
 
 @needs_raw
+@needs_raw
+def test_colunas_de_apresentacao_dos_resultados_e_segmentos(tables):
+    session = tables["resultados_teste"].set_index("unidade").loc["sessao"]
+    assert session["diferenca_pp"] == pytest.approx(session["diferenca"] * 100)
+    assert session["razao_conversao"] == pytest.approx(
+        session["taxa_conversao_nivel_0"] / session["taxa_conversao_nivel_1"]
+    )
+    segments = tables["segmentos"]
+    assert (segments["diferenca_pp"] == segments["diferenca"] * 100).all()
+    assert (segments["n_baixo"] == (segments["conversoes_nivel_1"] < cfg.MIN_CONVERSIONS)).all()
+    small = segments["p_ajustado"] < 0.001
+    assert (segments.loc[small, "p_valor_ajustado_texto"] == "< 0,001").all()
+    assert (segments.loc[~small, "p_valor_ajustado_texto"].str.fullmatch(r"\d,\d{3}")).all()
+
+
+@needs_raw
+def test_qualidade_registra_contaminacao_sem_remover_sessoes(tables):
+    step = tables["qualidade_dados"].set_index("etapa").loc["user_id nos dois grupos"]
+    assert step["linhas_removidas"] == 0
+    assert step["linhas_depois"] == len(tables["ab_clean"])
+    assert "332 ids (881 sessões) marcados" in step["observacao"]
+
+
 def test_serie_temporal_tem_hora_periodo_e_acumulada_por_grupo(tables):
     series = tables["serie_temporal"]
     counts = series.groupby(["granularidade", "grupo"]).size()
@@ -167,6 +191,10 @@ class _FakeClient:
     def __init__(self) -> None:
         self.datasets: list[tuple] = []
         self.loads: list[tuple] = []
+        self.deleted: list[str] = []
+
+    def delete_table(self, table, not_found_ok=False):
+        self.deleted.append(table)
 
     def create_dataset(self, dataset, exists_ok=False):
         self.datasets.append((dataset, exists_ok))
@@ -193,6 +221,7 @@ def test_bigquery_sink_cria_dataset_e_substitui_cada_tabela():
     assert [destination for _, destination, _ in client.loads] == [
         f"projeto-teste.abtest.{spec.name}" for spec in TABLES[:2]
     ]
+    assert client.deleted == [destination for _, destination, _ in client.loads]
     for (_, _, job_config), spec in zip(client.loads, TABLES[:2], strict=True):
         assert job_config.write_disposition == "WRITE_TRUNCATE"
         assert job_config.destination_table_description == spec.description
@@ -210,3 +239,36 @@ def test_tabelas_convertem_para_o_schema_do_bigquery(tables):
         assert arrow.num_rows == len(tables[spec.name])
         nulls = sum(column.null_count for column in arrow.columns)
         assert nulls == tables[spec.name].isna().sum().sum()
+
+
+@needs_raw
+def test_robustez_traz_srm_por_unidade_e_erro_agrupado(tables):
+    results = tables["resultados_teste"].set_index("unidade")
+    session = results.loc["sessao"]
+    without = results.loc["sessao_sem_contaminados"]
+    assert (without["n_nivel_0"], without["n_nivel_1"]) == (910, 367)
+    assert [session["divisao_grupos"], without["divisao_grupos"]] == ["63/37", "71/29"]
+    assert session["n_esperado_nivel_0"] == 1079
+    assert bool(session["srm_alerta"]) and bool(without["srm_alerta"])
+    assert session["erro_padrao_diferenca_agrupado"] == pytest.approx(0.01815, abs=1e-5)
+    assert session["erro_padrao_diferenca"] == pytest.approx(0.01814, abs=1e-5)
+    assert "332 ids" in results.loc["usuario_todos", "observacao"]
+    assert pd.isna(results.loc["usuario_todos", "srm_p_valor"])
+
+
+@needs_raw
+def test_colunas_da_serie_segmentos_e_qualidade(tables):
+    series = tables["serie_temporal"]
+    cumulative = series[series["granularidade"] == "acumulada"]
+    last = cumulative[cumulative["ordem"] == 23].iloc[0]
+    assert last["diferenca_acumulada_pp"] == pytest.approx(26.2168, abs=1e-3)
+    assert (
+        last["diferenca_acumulada_ic_inferior_pp"]
+        < last["diferenca_acumulada_pp"]
+        < last["diferenca_acumulada_ic_superior_pp"]
+    )
+    assert "madrugada (00–05h)" in set(series["rotulo"])
+    segments = tables["segmentos"]
+    assert set(segments["dimensao"]) == {"Dispositivo", "País", "Período do dia"}
+    assert (segments["ic_inferior_pp"] < segments["diferenca_pp"]).all()
+    assert tables["qualidade_dados"]["motivo"].notna().all()

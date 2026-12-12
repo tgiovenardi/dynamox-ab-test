@@ -15,7 +15,7 @@ vantagem aparece em todos os devices, países e períodos do dia.
 
 | Questão | Nível 0 | Nível 1 | Leitura |
 |---|---|---|---|
-| **Q1.** Usuários únicos que acessaram a página | 484 de 990 (48,9%) | 107 de 637 (16,8%) | Mais acessos no Nível 0, em número e em proporção |
+| **Q1.** Sessões que acessaram a página | 550 de 1.364 (40,3%) | 112 de 794 (14,1%) | Mais acessos no Nível 0, em número e em proporção. Por usuário, sem os 332 `user_id` presentes nos dois grupos: 48,5% × 16,4% (319 de 658 × 50 de 305) |
 | **Q2.** Tempo médio na página (entre sessões convertidas) | 19,8 s (mediana 18,7 s) | 11,2 s (mediana 12,4 s) | +8,5 s (IC 95%: 6,2 a 10,9; Mann-Whitney p ≈ 1e-7) |
 | **Q3.** Taxa de conversão por sessão | 40,3% (IC 95%: 37,8–42,9%) | 14,1% (11,9–16,7%) | Métrica primária |
 | **Q4.** A diferença é significativa? | | | Sim: +26,2 p.p. (IC 95%: 22,6 a 29,7), z = 12,7, p ≈ 4e-37 |
@@ -30,7 +30,9 @@ vantagem aparece em todos os devices, países e períodos do dia.
 - O efeito mínimo detectável com 80% de poder é de 4,6 p.p.; a diferença observada é 5,7 vezes
   maior.
 - Contando por usuário em vez de sessão, a diferença é ainda maior (+32 a +33 p.p.), nas duas
-  regras para os `user_id` que aparecem nos dois grupos.
+  regras para os `user_id` que aparecem nos dois grupos (sem os 332 ids repetidos, ou só a
+  primeira exposição de cada um). Mantendo todos os ids, as taxas são 48,9% × 16,8%: a conclusão
+  não muda nas três visões.
 - Numa regressão logística ajustada por device, país e período do dia, as chances de conversão
   no Nível 0 são 4,1 vezes as do Nível 1 (IC 95%: 3,3 a 5,2), próximo do efeito bruto.
 
