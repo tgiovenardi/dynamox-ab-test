@@ -42,8 +42,8 @@ def srm_test(
 ) -> tuple[float, float]:
     """Teste de *sample ratio mismatch*: qui-quadrado de aderência à divisão esperada.
 
-    Um p-valor baixo indica que a alocação entre os grupos não seguiu o desenho do teste,
-    o que pode sinalizar falha na aleatorização ou na coleta.
+    Um p-valor baixo indica que a divisão observada é incompatível com a referência usada.
+    Sem a divisão planejada, isso não basta para diagnosticar falha de alocação ou de coleta.
 
     Returns:
         Estatística qui-quadrado e p-valor.

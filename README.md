@@ -2,97 +2,133 @@
 
 ## Objetivo
 
-Determinar qual configuração do menu lateral leva a **mais acessos e conversões** para a página específica:
+Determinar qual configuração do menu lateral leva a **mais acessos e conversões** para a página
+específica:
 
 - **Nível 0**: acesso direto à página no menu lateral.
 - **Nível 1**: a mesma página, dentro de uma aba mais geral.
 
-## Resultado
+## Principais resultados
 
-**Recomendação: adotar o Nível 0 (acesso direto no menu lateral).** Ele converte 2,9 vezes mais
-que o Nível 1 (40,3% × 14,1% das sessões), quem acessa a página fica mais tempo nela, e a
-vantagem aparece em todos os devices, países e períodos do dia.
+**Priorizar o acesso direto à página de interesse no menu lateral.** Por sessão, a taxa de acesso
+foi de 40,3% no Nível 0 e 14,1% no Nível 1 (+26,2 p.p.; IC 95%: 22,6 a 29,7; p < 0,001).
 
-| Questão | Nível 0 | Nível 1 | Leitura |
-|---|---|---|---|
-| **Q1.** Sessões que acessaram a página | 550 de 1.364 (40,3%) | 112 de 794 (14,1%) | Mais acessos no Nível 0, em número e em proporção. Por usuário, sem os 332 `user_id` presentes nos dois grupos: 48,5% × 16,4% (319 de 658 × 50 de 305) |
-| **Q2.** Tempo médio na página (entre sessões convertidas) | 19,8 s (mediana 18,7 s) | 11,2 s (mediana 12,4 s) | +8,5 s (IC 95%: 6,2 a 10,9; Mann-Whitney p ≈ 1e-7) |
-| **Q3.** Taxa de conversão por sessão | 40,3% (IC 95%: 37,8–42,9%) | 14,1% (11,9–16,7%) | Métrica primária |
-| **Q4.** A diferença é significativa? | | | Sim: +26,2 p.p. (IC 95%: 22,6 a 29,7), z = 12,7, p ≈ 4e-37 |
-| **Q5.** Insights para a navegação | | | Ver abaixo |
-| **Q6.** Conversão ao longo do dia | 31% a 46% | 11% a 18% | O Nível 0 vence em todos os períodos |
-| **Q7.** Recomendações | | | Ver abaixo |
+Os dados cobrem um único dia, com 2.158 sessões após o tratamento (2.305 registros originais, 109
+duplicatas exatas e 38 registros excedentes de sessões repetidas). A análise completa, com os
+gráficos, está em [`notebooks/analise.ipynb`](notebooks/analise.ipynb).
+
+## Respostas às sete perguntas
+
+### Q1 — Qual configuração levou mais usuários a acessarem a página?
+
+**Nível 0:** 484 de 990 IDs expostos (48,9%), contra 107 de 637 (16,8%) no Nível 1. Há 332 IDs
+presentes nos dois grupos: cada um conta nos dois, e os totais não se somam.
+
+### Q2 — Qual o tempo médio de sessão em cada configuração?
+
+| Média | Nível 0 | Nível 1 |
+|---|---|---|
+| Por sessão, incluindo zeros de quem não acessou | 7,45 s (1.307) | 1,54 s (790) |
+| Após o acesso | 19,75 s (493) | 11,24 s (108) |
+
+Há 61 sessões sem duração (ausente na origem ou com dois valores conflitantes): ficam fora das
+duas médias, sem imputação, e seguem nas métricas de acesso e conversão. A primeira média combina
+frequência de acesso e tempo na página. Após o acesso, a diferença é de 8,5 s (IC 95% por
+bootstrap: 6,2 a 10,9) e as medianas são 18,7 s e 12,4 s.
+
+### Q3 — Qual é a taxa de conversão de cada configuração?
+
+Conversão = sessões com acesso ÷ total de sessões do grupo.
+
+| | Nível 0 | Nível 1 |
+|---|---|---|
+| Sessões com acesso | 550 de 1.364 | 112 de 794 |
+| Taxa (IC 95% de Wilson) | 40,3% (37,8 a 42,9%) | 14,1% (11,9 a 16,7%) |
+
+Diferença de +26,2 p.p.; a taxa do Nível 0 é 2,86 vezes a do Nível 1.
 
 ![Taxa de conversão por grupo](reports/figures/07_q3_conversao.png)
 
-### Q4 — Por que o resultado é confiável
+### Q4 — A diferença é estatisticamente significativa?
 
-- O efeito mínimo detectável com 80% de poder é de 4,6 p.p.; a diferença observada é 5,7 vezes
-  maior.
-- Contando por usuário em vez de sessão, a diferença é ainda maior (+32 a +33 p.p.), nas duas
-  regras para os `user_id` que aparecem nos dois grupos (sem os 332 ids repetidos, ou só a
-  primeira exposição de cada um). Mantendo todos os ids, as taxas são 48,9% × 16,8%: a conclusão
-  não muda nas três visões.
-- Numa regressão logística ajustada por device, país e período do dia, as chances de conversão
-  no Nível 0 são 4,1 vezes as do Nível 1 (IC 95%: 3,3 a 5,2), próximo do efeito bruto.
+**Sim:** +26,2 p.p. (IC 95% de Newcombe: +22,6 a +29,7), teste bilateral de duas proporções com
+p < 0,001 (α = 0,05). O teste supõe observações independentes, e há IDs com várias sessões; por
+isso a comparação é repetida em outras unidades:
 
-### Q5 — Insights para a navegação
+| Comparação | Nível 0 × Nível 1 | Diferença |
+|---|---|---|
+| Sessão (principal) | 40,3% × 14,1% | +26,2 p.p. |
+| Sessão, sem os 332 IDs presentes nos dois grupos | 40,2% × 14,7% | +25,5 p.p. |
+| Usuário, sem esses IDs | 48,5% × 16,4% | +32,1 p.p. |
+| Usuário, grupo da primeira exposição | 49,0% × 16,3% | +32,7 p.p. |
 
-- **O efeito é universal.** O Nível 0 converte mais em todos os 3 devices e 8 países, de +22 p.p.
-  (Brasil) a +38 p.p. (Alemanha), todos significativos após a correção de Holm. O efeito não
-  varia entre devices (teste de interação: p = 0,80): a vantagem não depende do tamanho da
-  tela.
-- **Mais acesso e mais uso.** Entre quem acessa, 25% das sessões do Nível 0 passam de 30 s,
-  contra 1% no Nível 1. Combinando taxa e tempo, o engajamento esperado é de 8,0 s por sessão
-  no Nível 0 contra 1,6 s no Nível 1 (+6,4 s; IC 95%: 5,5 a 7,3).
-- **Leitura de produto.** Um clique a menos multiplica o acesso: a página tem demanda que a
-  navegação em dois níveis esconde. Quem a encontra direto também a usa por mais tempo.
+A direção se mantém e a magnitude muda com a unidade. O erro-padrão agrupado por ID não altera a
+conclusão. Uma regressão logística ajustada por dispositivo, país e período resulta em *odds ratio*
+de 4,1 (IC 95%: 3,3 a 5,2), uma razão de chances, não de taxas. Significância não demonstra
+causalidade.
+
+### Q5 — Quais insights ajudam a navegação e o engajamento?
+
+- **Dispositivos:** diferenças próximas no Desktop (39,4% × 12,5%; +26,8 p.p.), no Smartphone
+  (42,5% × 16,7%; +25,8) e no Tablet (39,1% × 13,5%; +25,6).
+- **Países:** Nível 0 à frente nos oito, de +21,8 a +37,8 p.p., significativo após a correção de
+  Holm. A Alemanha tem só 3 conversões no Nível 1, e sua diferença é pouco precisa.
+- **Heterogeneidade:** os testes de interação não detectaram variação do efeito por dispositivo
+  (p ≈ 0,80), país (p ≈ 0,17) ou período (p ≈ 0,72). Isso não comprova efeitos equivalentes.
+- **Permanência:** após o acesso, 122 de 493 sessões do Nível 0 (24,7%) passam de 30 s, contra 1 de
+  108 (0,9%) do Nível 1. Só com os acessos de até 30 s, as duas médias são de 11,1 s. O corte é
+  exploratório, e tempo maior não demonstra satisfação.
 
 ![Conversão por segmento](reports/figures/09_q5_segmentos.png)
 
-### Q6 — Conversão ao longo do dia
+### Q6 — Há tendência ao longo do dia?
 
 | Período | Nível 0 | Nível 1 | Diferença |
 |---|---|---|---|
-| Madrugada (0–6 h) | 31,2% | 11,1% | +20,1 p.p. |
-| Manhã (6–12 h) | 45,8% | 17,6% | +28,3 p.p. |
-| Tarde (12–18 h) | 45,9% | 14,7% | +31,2 p.p. |
-| Noite (18–24 h) | 35,4% | 12,9% | +22,5 p.p. |
+| Madrugada (00–05 h) | 31,2% | 11,1% | +20,1 p.p. |
+| Manhã (06–11 h) | 45,8% | 17,6% | +28,3 p.p. |
+| Tarde (12–17 h) | 45,9% | 14,7% | +31,2 p.p. |
+| Noite (18–23 h) | 35,4% | 12,9% | +22,5 p.p. |
 
-A vantagem existe em todos os períodos e é maior no horário comercial, quando o uso provavelmente é
-de trabalho e achar a página em um clique pesa mais. A taxa acumulada fica estável desde as
-primeiras horas, então a conclusão não depende do momento em que o teste foi encerrado.
+As taxas variam no dia e o Nível 0 fica à frente nas quatro faixas. É um único dia (01/06/2024, um
+sábado), com fuso desconhecido: não descreve um padrão recorrente.
 
 ![Conversão ao longo do dia](reports/figures/12_q6_conversao_no_dia.png)
 
-### Q7 — Recomendações
+### Q7 — Quais recomendações para otimizar a navegação?
 
-1. **Adotar o Nível 0** para esta página.
-2. **Revisar a arquitetura do menu**: outras páginas muito usadas, hoje dentro de abas, podem ter
-   o mesmo ganho com acesso direto. Vale priorizar por volume de uso e testar.
-3. **Investigar a alocação do teste** antes do próximo experimento (ver limitações) e validar a
-   divisão entre grupos já no primeiro dia.
-4. **Medir o resultado de negócio**, não só o acesso: o que o usuário faz na página depois de
-   chegar (uso da funcionalidade, retenção).
+**Priorizar o acesso direto à página de interesse no menu lateral.** A cada 1.000 sessões, são
+cerca de 403 acessos no Nível 0 e 141 no Nível 1: **+262 acessos**, considerando a manutenção das
+taxas observadas. Não é uma previsão causal garantida.
 
-### Limitações
+Aplicações propostas, sem garantia do mesmo benefício em outras páginas:
 
-- **Divisão desbalanceada:** 63% das sessões ficaram no Nível 0, quando o esperado seria 50%
-  (teste de SRM: p ≈ 1e-34). O desequilíbrio aparece em todos os segmentos, o que aponta para a
-  regra de alocação ou de registro. As taxas não dependem do tamanho de cada grupo, e o efeito
-  se mantém em todos os recortes, mas a causa deve ser entendida.
-- **Um único dia de dados:** não dá para separar efeito de novidade nem variação por dia da
-  semana.
-- **`user_id` instável:** o mesmo id muda de país, device e grupo entre sessões, por isso a
-  unidade principal é a sessão e a visão por usuário entra como sensibilidade.
+1. **Visibilidade:** destacar funcionalidades prioritárias no primeiro nível.
+2. **Hierarquia:** reduzir etapas de navegação para tarefas prioritárias.
+3. **Consistência:** manter uma estrutura de navegação comum entre dispositivos.
 
-### Próximos passos
+## Limitações
 
-Repetir o teste por pelo menos duas semanas, com divisão 50/50 verificada diariamente e um
-identificador de usuário estável, e acompanhar uma métrica de resultado além do acesso.
+- **Um único dia de dados:** não separa efeito de novidade nem variação semanal.
+- **Alocação não documentada:** 63,2% das sessões ficaram no Nível 0. Contra uma referência
+  hipotética de 50/50, a divisão é incompatível (p < 0,001), mas sem o plano do teste não é
+  possível diagnosticar falha de alocação. Comparar taxas não elimina viés de seleção.
+- **IDs:** 332 dos 1.295 (25,6%) aparecem nos dois grupos. Um ID não é necessariamente uma pessoa.
+- **Causalidade:** a comparação não identifica por que o acesso difere; uma leitura causal depende
+  de validar a alocação e a instrumentação.
 
-A análise passo a passo, com todos os gráficos, está em
-[`notebooks/analise.ipynb`](notebooks/analise.ipynb).
+## Arquitetura
+
+```mermaid
+flowchart LR
+    A[Excel] --> B[Python] --> C[BigQuery] --> D[Power BI]
+```
+
+- **Excel:** base original (`data/raw/`), nunca editada.
+- **Python:** valida, limpa, roda a estatística e monta as tabelas de saída.
+- **BigQuery:** armazena as tabelas publicadas, de onde o Power BI importa.
+- **Power BI:** apresenta o relatório. P-valores, IC das diferenças e testes por segmento vêm do
+  Python; medidas DAX calculam taxas, contagens, médias e ICs por período no contexto do filtro.
 
 ## Como rodar
 
@@ -106,25 +142,21 @@ ruff check .
 pytest
 ```
 
-`main.py` lê `data/raw/ab_test_data.xlsx`, aplica a limpeza, roda as análises e grava as
-tabelas que alimentam o dashboard:
+`main.py` lê `data/raw/ab_test_data.xlsx`, aplica a limpeza, roda as análises e grava as tabelas
+que alimentam o dashboard (a descrição de cada coluna está em `src/abtest/tables.py`):
 
 | Tabela | Conteúdo |
 |---|---|
 | `resultados_teste` | Um registro por unidade de análise: taxas, diferença com IC, p-valor, tempo, engajamento, odds ratio e SRM |
 | `serie_temporal` | Conversão por hora, por período do dia e acumulada, por grupo |
-| `segmentos` | Diferença de conversão por device, país e período, com p-valor ajustado por Holm |
+| `segmentos` | Diferença de conversão por dispositivo, país e período, com p-valor ajustado por Holm |
 | `qualidade_dados` | Linhas antes e depois de cada passo da limpeza |
 | `ab_clean` | Base limpa, uma linha por sessão |
 
-A descrição de cada coluna está em `src/abtest/tables.py`.
-
-### Dashboard e BigQuery
-
-O dashboard não calcula nada: lê as tabelas que `python main.py --publish bigquery` carrega no
-BigQuery. Para publicar num projeto próprio (BigQuery Sandbox, gratuito), preencha
-`GCP_PROJECT_ID` no `.env` (modelo em `.env.example`) e rode o comando; o primeiro uso pede
-login na conta Google.
+A publicação no BigQuery é opcional. Para usar um projeto próprio (Sandbox gratuito), preencha
+`GCP_PROJECT_ID` no `.env` (modelo em `.env.example`) e rode `python main.py --publish bigquery`;
+o primeiro uso pede login na conta Google. O relatório do Power BI é entregue à parte, em PBIX e
+PDF.
 
 ## Estrutura
 
@@ -144,27 +176,29 @@ O pipeline é linear: `load_raw → prepare → build_output_tables → Sink`.
 |---|---|
 | `config.py` | Caminhos, colunas, parâmetros estatísticos e configuração do BigQuery |
 | `loader.py` | Leitura do xlsx e validação de schema (colunas, tipos, domínios) |
-| `preparation.py` | Limpeza (duplicatas, quase-duplicatas, marcação de `user_id` nos dois grupos) e colunas derivadas |
+| `preparation.py` | Limpeza (duplicatas, quase-duplicatas, IDs nos dois grupos) e colunas derivadas |
 | `stats.py` | Testes e intervalos: SRM, z-test, Wilson, Newcombe, MDE, Mann-Whitney, bootstrap, Holm, regressão logística |
 | `analyzer.py` | `ABTestAnalyzer`: um método por questão (`q1()` … `q6()`), resultados em dataclasses |
 | `tables.py` | Catálogo das tabelas de saída: colunas, tipos e descrições |
 | `export.py` | Montagem das tabelas e destinos de publicação (`CsvSink`, `BigQuerySink`) |
 
-## Definições pré-registradas
-
-Fixadas **antes** de olhar os resultados, para evitar escolher a análise mais conveniente.
+## Definições adotadas
 
 - **Acesso à página** = `converted == 1`.
-- **Unidade de análise principal** = **sessão**, a unidade em que o grupo é atribuído. O `user_id`
-  não se comporta como identificador de uma pessoa: entre sessões do mesmo id, país, device e
-  grupo variam como se fossem sorteados. A Q1 é respondida em usuários únicos, como pede o
-  enunciado; a visão por usuário (converteu em pelo menos uma sessão) entra como sensibilidade.
+- **Unidade de análise principal** = **sessão** (registro após o tratamento). A unidade de sorteio
+  não consta no enunciado. O plano inicial considerava o usuário; a exploração mostrou que país,
+  dispositivo e grupo mudam entre sessões do mesmo ID como se fossem sorteados, e a sessão passou a
+  ser a unidade, com a visão por usuário como sensibilidade. Esse padrão não prova o mecanismo de
+  sorteio. A Q1 é respondida em IDs distintos, como pede o enunciado.
 - **Métrica primária** = taxa de conversão por sessão.
-- **Métricas secundárias** = tempo de sessão entre convertidos; engajamento esperado (taxa × tempo condicional).
+- **Métricas secundárias** = tempo na página (por sessão e após o acesso).
 - **Nível de significância** α = 0,05, teste bilateral.
-- **`user_id` nos dois grupos**: só marcado. Na visão por usuário, duas estratégias: excluir esses
-  usuários ou atribuí-los ao grupo da primeira exposição.
+- **IDs nos dois grupos**: mantidos na análise principal. Na sensibilidade, são excluídos ou
+  atribuídos ao grupo da primeira exposição.
 - **Duplicatas**: exatas são removidas; registros da mesma sessão que divergem só na duração viram
   uma sessão com duração nula. Tudo antes de qualquer métrica.
-- **Nulos de duração**: excluídos da métrica de duração, sem imputação.
 - **Múltiplas comparações (segmentos)**: correção de Holm.
+
+No notebook estão ainda o tratamento dos dados passo a passo (seção 2), as comparações por unidade
+de análise (Q3 e Q4), os testes por segmento com Holm (Q5 e Q6), os quartis e medianas (Q2) e a
+evolução acumulada (Q6).

@@ -70,7 +70,7 @@ RESULTADOS_TESTE = TableSpec(
         *_group_pair("taxa_conversao", "FLOAT64", "Taxa de conversão"),
         *_group_pair("taxa_ic_inf", "FLOAT64", "Limite inferior do IC 95% (Wilson) da taxa"),
         *_group_pair("taxa_ic_sup", "FLOAT64", "Limite superior do IC 95% (Wilson) da taxa"),
-        *_group_pair("n_esperado", "FLOAT64", "Exposições esperadas na divisão planejada"),
+        *_group_pair("n_esperado", "FLOAT64", "Exposições esperadas na referência 50/50"),
         Column("divisao_grupos", "STRING", "Divisão observada entre Nível 0 e Nível 1, em %"),
         Column("srm_qui2", "FLOAT64", "Qui-quadrado do teste de SRM da unidade"),
         Column("srm_p_valor", "FLOAT64", "p-valor do teste de SRM da unidade"),
@@ -138,10 +138,10 @@ RESULTADOS_TESTE = TableSpec(
         Column("p_interacao_device", "FLOAT64", "p-valor da interação grupo × device"),
         Column("p_interacao_pais", "FLOAT64", "p-valor da interação grupo × país"),
         Column("p_interacao_periodo", "FLOAT64", "p-valor da interação grupo × período do dia"),
-        Column("proporcao_esperada_nivel_0", "FLOAT64", "Fração esperada das sessões no Nível 0"),
+        Column("proporcao_esperada_nivel_0", "FLOAT64", "Fração de referência no Nível 0"),
         Column("proporcao_observada_nivel_0", "FLOAT64", "Fração observada das sessões no Nível 0"),
         Column("p_srm", "FLOAT64", "p-valor do qui-quadrado de SRM (divisão entre os grupos)"),
-        Column("srm_detectado", "BOOL", "Divisão entre os grupos diferente da esperada"),
+        Column("srm_detectado", "BOOL", "Divisão incompatível com a referência 50/50"),
     ),
 )
 
@@ -253,7 +253,7 @@ AB_CLEAN = TableSpec(
     alias="ds4",
     description="Base limpa, uma linha por sessão, com as colunas derivadas na preparação.",
     columns=(
-        Column("user_id", "INT64", "Identificador do usuário (não identifica uma pessoa estável)"),
+        Column("user_id", "INT64", "Identificador do usuário (pode não corresponder a uma pessoa)"),
         Column("device", "STRING", "Desktop, Smartphone ou Tablet"),
         Column("country", "STRING", "País da sessão"),
         Column(
@@ -267,7 +267,7 @@ AB_CLEAN = TableSpec(
         Column(
             "session_duration",
             "FLOAT64",
-            "Tempo na página (s); 0 sem conversão; nulo quando a sessão tinha duas durações",
+            "Tempo na página (s); 0 sem conversão; nulo quando ausente ou com duas durações",
         ),
         Column("hour_of_day", "INT64", "Hora do dia da sessão (0–23)"),
         Column("contaminado", "BOOL", "user_id aparece nos dois grupos"),

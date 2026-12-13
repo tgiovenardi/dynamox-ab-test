@@ -34,7 +34,9 @@ TimeGrain = Literal["hora", "periodo"]
 
 @dataclass(frozen=True)
 class SRMResult:
-    """Teste de *sample ratio mismatch* na alocação entre os grupos numa unidade de análise.
+    """Teste de *sample ratio mismatch* numa unidade de análise, contra a divisão de referência.
+
+    A divisão planejada não é conhecida: `config.EXPECTED_SPLIT` é uma hipótese de referência.
 
     Attributes:
         srm_detectado: p-valor abaixo de `config.ALPHA`.
@@ -153,8 +155,8 @@ class SegmentTest:
     Attributes:
         p_ajustado: p-valor corrigido por Holm sobre todos os segmentos testados juntos.
         proporcao_nivel_0: fração das sessões do segmento alocadas ao Nível 0.
-        p_srm: p-valor do teste de SRM no segmento (sem correção), para localizar a origem do
-            desbalanceamento entre os grupos.
+        p_srm: p-valor do teste de SRM no segmento (sem correção), para ver se o
+            desbalanceamento em relação à referência também aparece nele.
     """
 
     dimensao: str
@@ -194,7 +196,8 @@ class LogisticResult:
         odds_ratios: termos do modelo sem interação (grupo + device + país + período), com o
             Nível 1 como referência do grupo.
         p_interacao_grupo_device: teste da razão de verossimilhança da interação grupo × device;
-            p alto indica que o efeito do menu é o mesmo nos três devices.
+            p alto indica que não se detectou variação do efeito entre devices, o que não
+            demonstra que os efeitos sejam iguais.
         p_interacao_grupo_pais: o mesmo teste para a interação grupo × país.
         p_interacao_grupo_periodo: o mesmo teste para a interação grupo × período do dia.
     """
@@ -256,8 +259,8 @@ class TimeResult:
 
     Attributes:
         taxas: conversão por hora e por período, por grupo, com IC de Wilson.
-        acumulada: taxa acumulada hora a hora; se as curvas se estabilizam cedo e não se
-            cruzam, o efeito é estável ao longo do dia.
+        acumulada: taxa acumulada hora a hora. É uma leitura retrospectiva do dia observado,
+            que não demonstra estabilidade em outros dias nem serve como regra de parada.
         periodos: diferença Nível 0 − Nível 1 em cada período, com correção de Holm.
     """
 
@@ -282,7 +285,9 @@ class EngagementResult:
     """Q5: engajamento esperado por grupo e diferença Nível 0 − Nível 1 (IC por bootstrap).
 
     O engajamento esperado é taxa de conversão × duração média entre convertidos: junta
-    "quantos chegam" e "quanto ficam" num único número de valor por sessão exposta.
+    "quantos chegam" e "quanto ficam" num único número por sessão exposta. É uma estimativa,
+    que supõe que os acessos sem duração registrada se comportam como os observados; não é a
+    média observada de duração por sessão.
     """
 
     por_grupo: tuple[GroupEngagement, ...]
@@ -332,10 +337,10 @@ class ABTestAnalyzer:
         }
 
     def srm(self, unit: Unit = "sessao") -> SRMResult:
-        """Confere se a divisão entre os grupos segue `config.EXPECTED_SPLIT`.
+        """Compara a divisão observada entre os grupos com `config.EXPECTED_SPLIT`.
 
-        A sessão é a unidade em que o grupo é atribuído; as demais unidades mostram se a
-        divisão muda com o tratamento dado aos `user_id` repetidos.
+        A análise principal é por sessão (a unidade de sorteio não é documentada); as demais
+        unidades mostram se a divisão muda com o tratamento dado aos `user_id` repetidos.
         """
         counts = self._conversion_bases[unit][cfg.GROUP].value_counts()
         n0, n1 = int(counts.get(cfg.LEVEL_0, 0)), int(counts.get(cfg.LEVEL_1, 0))
@@ -400,8 +405,9 @@ class ABTestAnalyzer:
     def q2(self) -> DurationResult:
         """Tempo de sessão por grupo, condicional à conversão, e comparação entre os grupos.
 
-        Quem não converte tem duração 0, então a média sobre todas as sessões só repetiria a
-        taxa de conversão. Sessões convertidas sem duração ficam fora da métrica.
+        A média condicional isola o tempo de quem chegou à página. A média sobre todas as
+        sessões, com zeros para quem não acessou, é outra métrica: combina frequência de acesso
+        e duração após o acesso. Sessões convertidas sem duração ficam fora.
         """
         converted = self.sessions[self.sessions[cfg.CONVERTED] == 1]
         by_group = {group: converted[converted[cfg.GROUP] == group] for group in cfg.GROUPS}
@@ -490,8 +496,8 @@ class ABTestAnalyzer:
     def logistic(self) -> LogisticResult:
         """Efeito do grupo controlando device, país e período, e heterogeneidade do efeito.
 
-        Com aleatorização, o efeito ajustado deve ficar próximo do bruto; se mudasse muito, a
-        composição dos grupos estaria confundindo a comparação.
+        Um efeito ajustado muito diferente do bruto indicaria confundimento pela composição dos
+        grupos nessas covariáveis. A proximidade não descarta fatores não observados.
         """
         group = f'C({cfg.GROUP}, Treatment("{cfg.LEVEL_1}"))'
         covariates = f"C({cfg.COUNTRY}) + C({cfg.PERIOD})"
@@ -548,7 +554,7 @@ class ABTestAnalyzer:
         """Conversão ao longo do dia: por hora, por período e acumulada, por grupo.
 
         A base cobre um único dia, então a análise é intradiária. Por hora o n é pequeno
-        (≈ 30–90 sessões por grupo); os períodos de 6 h dão estimativas mais estáveis.
+        (25–87 sessões por grupo); os períodos de 6 h dão estimativas mais estáveis.
         """
         taxas = tuple(
             _time_rate(df, grain, faixa, group)

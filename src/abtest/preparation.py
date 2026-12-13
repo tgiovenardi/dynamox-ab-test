@@ -131,7 +131,7 @@ def prepare(raw: pd.DataFrame) -> PreparedData:
         "duplicatas exatas": "linhas repetidas em todas as colunas",
         "quase-duplicatas": "mesma sessão registrada duas vezes",
         "duração nula": "mantidas; ficam fora só da métrica de tempo",
-        "user_id nos dois grupos": "mantidas; o grupo é atribuído por sessão",
+        "user_id nos dois grupos": "mantidas; a análise principal é por sessão",
     }
     quality = quality.assign(motivo=quality["etapa"].map(reasons))
     return PreparedData(sessions=sessions, quality=quality)
