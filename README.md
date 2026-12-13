@@ -110,12 +110,13 @@ Aplicações propostas, sem garantia do mesmo benefício em outras páginas:
 ## Limitações
 
 - **Um único dia de dados:** não separa efeito de novidade nem variação semanal.
-- **Alocação não documentada:** 63,2% das sessões ficaram no Nível 0. Contra uma referência
-  hipotética de 50/50, a divisão é incompatível (p < 0,001), mas sem o plano do teste não é
-  possível diagnosticar falha de alocação. Comparar taxas não elimina viés de seleção.
+- **Distribuição das sessões entre os grupos:** a amostra tem 63,2% das sessões no Nível 0 e
+  36,8% no Nível 1. A proporção planejada e a unidade de sorteio não podem ser determinadas apenas
+  pelos registros. Contra uma referência hipotética de 50/50, que não se assume ser o plano do
+  teste, a divisão é incompatível (p < 0,001). Comparar taxas não elimina viés de seleção.
 - **IDs:** 332 dos 1.295 (25,6%) aparecem nos dois grupos. Um ID não é necessariamente uma pessoa.
 - **Causalidade:** a comparação não identifica por que o acesso difere; uma leitura causal depende
-  de validar a alocação e a instrumentação.
+  de confirmar o desenho da alocação e a instrumentação.
 
 ## Arquitetura
 
@@ -155,8 +156,8 @@ que alimentam o dashboard (a descrição de cada coluna está em `src/abtest/tab
 
 A publicação no BigQuery é opcional. Para usar um projeto próprio (Sandbox gratuito), preencha
 `GCP_PROJECT_ID` no `.env` (modelo em `.env.example`) e rode `python main.py --publish bigquery`;
-o primeiro uso pede login na conta Google. O relatório do Power BI é entregue à parte, em PBIX e
-PDF.
+o primeiro uso pede login na conta Google. O dashboard interativo foi desenvolvido no Power BI e disponibilizado
+separadamente para avaliação.
 
 ## Estrutura
 

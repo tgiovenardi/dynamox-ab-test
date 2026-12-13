@@ -34,3 +34,12 @@ Thumbs.db
 
 specs/
 docs/
+
+# Arquivos locais e do Power BI
+dashboard/
+*.pbix
+*.pbit
+CLAUDE.md
+.claude/
+.env.local
+.env.*.local
